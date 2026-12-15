@@ -58,6 +58,7 @@ object SettingsRepository {
     private const val KEY_MONITORING_ENABLED = "monitoring_enabled"
     private const val KEY_DISMISS_MODE = "dismiss_mode"
     private const val KEY_LOCATION_ENABLED = "location_enabled"
+    private const val KEY_AR_COMPARISON_ENABLED = "ar_comparison_enabled"
 
     const val DEFAULT_T_SEC = 5
     const val DEFAULT_S_STEPS = 3
@@ -133,6 +134,17 @@ object SettingsRepository {
             .putBoolean(KEY_LOCATION_ENABLED, enabled)
             .apply()
     }
+
+    /** Activity Recognition Transition API の比較検証（シャドーモード）を行うか。デフォルト OFF */
+    fun getArComparisonEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AR_COMPARISON_ENABLED, false)
+
+    fun saveArComparisonEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_AR_COMPARISON_ENABLED, enabled)
+            .apply()
+    }
 }
 
 /** Bottom Navigation の各タブ定義 */
@@ -144,6 +156,7 @@ object NavRoutes {
     const val LOGGER = "logger"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
+    const val COMPARISON_LOG = "comparison_log"
 }
 
 class MainActivity : ComponentActivity() {
@@ -279,6 +292,12 @@ fun MainApp() {
             }
             composable(NavRoutes.SETTINGS) {
                 SettingsScreen(
+                    onNavigateBack = { navController.popBackStack() },
+                    onNavigateToComparisonLog = { navController.navigate(NavRoutes.COMPARISON_LOG) }
+                )
+            }
+            composable(NavRoutes.COMPARISON_LOG) {
+                ComparisonLogScreen(
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
@@ -292,7 +311,10 @@ fun MainApp() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onNavigateBack: () -> Unit) {
+fun SettingsScreen(
+    onNavigateBack: () -> Unit,
+    onNavigateToComparisonLog: () -> Unit = {}
+) {
     val context = LocalContext.current
 
     // SharedPreferences から現在値を読み込む (NavHost 経由でパラメータを渡す必要がなくなる)
@@ -331,6 +353,51 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
                 "位置情報を送信するには位置情報の権限が必要です",
                 Toast.LENGTH_LONG
             ).show()
+        }
+    }
+
+    // ── Activity Recognition 比較検証 ──
+    var isArComparisonEnabled by remember {
+        mutableStateOf(
+            SettingsRepository.getArComparisonEnabled(context) &&
+                ActivityRecognitionManager.hasPermission(context)
+        )
+    }
+
+    fun applyArComparison(enabled: Boolean) {
+        isArComparisonEnabled = enabled
+        SettingsRepository.saveArComparisonEnabled(context, enabled)
+        if (enabled) {
+            // 監視サービス稼働中のみ開始。停止中ならサービス起動時に開始される
+            if (SensorStateRepository.isServiceRunning.value) {
+                ActivityRecognitionManager.startIfEnabled(context)
+            }
+        } else {
+            ActivityRecognitionManager.stop(context)
+        }
+    }
+
+    val arPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            applyArComparison(true)
+        } else {
+            Toast.makeText(
+                context,
+                "比較検証には「身体活動」の権限が必要です",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    fun onArComparisonToggle(enabled: Boolean) {
+        if (enabled && !ActivityRecognitionManager.hasPermission(context) &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        ) {
+            arPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+        } else {
+            applyArComparison(enabled)
         }
     }
 
@@ -711,6 +778,40 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
                             )
                         }
                     }
+                }
+
+                HorizontalDivider()
+
+                Text(
+                    text = "歩行検知の比較検証（Activity Recognition）",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "比較検証を有効にする",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = "Google の行動認識（歩行・走行・乗り物）を裏で並行稼働し、歩数計の検知と比較ログに記録します。警告やAWS送信には影響しません。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = isArComparisonEnabled,
+                        onCheckedChange = { onArComparisonToggle(it) }
+                    )
+                }
+                OutlinedButton(
+                    onClick = onNavigateToComparisonLog,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("比較ログを見る")
                 }
 
                 HorizontalDivider()

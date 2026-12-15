@@ -39,6 +39,11 @@
   - 設定画面の「検知時に位置情報を送信」トグル（デフォルトOFF、`SharedPreferences` に永続化）をONにすると、位置情報権限（精密/おおよそ）を要求する。拒否された場合はOFFのまま。
   - ON時は `DETECT` 発生時のみ現在地を1回取得する（常時測位はしない）。警告表示は測位を待たずに即時行い、バックグラウンドで最大3秒の高精度測位 → 取得できなければ直近の位置（最大1秒）にフォールバックして `POST /events` に `latitude` / `longitude` / `accuracy` を添える。取得できない場合・OFF時・`RELEASE` は座標なしで送信する。`DETECT` の `timestamp` は測位待ちに関係なく検知時刻とする。
   - Android 14 以降は位置情報権限がある場合のみ Foreground Service に `location` タイプを付与する（バックグラウンド起動で拒否された場合は `health` のみで起動し、座標なしで送信を継続）。
+- **歩行検知の比較検証（Activity Recognition、シャドーモード）**:
+  - 設定画面の「比較検証を有効にする」トグル（デフォルトOFF、`SharedPreferences` に永続化）をONにすると、監視サービス稼働中に Google Play Services の Activity Recognition Transition API（`WALKING` / `RUNNING` / `IN_VEHICLE` の開始・終了）を並行稼働させる。Android 10 以降は「身体活動」権限が必要で、拒否時はOFFのまま。
+  - AR 側の判定は比較ログへの記録のみで、警告表示・AWS送信・既存の歩数計検知ロジックには一切影響しない。
+  - 歩数計の `DETECT` / `RELEASE` と AR の遷移を時刻付きで比較ログ（メモリ上に直近200件、アプリ終了で消去）に記録する。AR は OS が判定した時刻で記録し、受信までの遅延も残す。
+  - 「比較ログを見る」画面で2系統の現在状態・ログ一覧（STEP / AR を色分け）を確認でき、CSV（`timestamp,time_jst,source,event,detail`）としてクリップボードへコピー、またはクリアできる。
 - **生存信号（ハートビート）**:
   - `WorkManager` の定期ジョブ（1時間ごと、ネットワーク接続時のみ）で `POST /heartbeat` に `deviceId`・送信時刻・監視ON/OFF状態を送信する。
   - 5xx・通信エラー時は WorkManager のバックオフで再試行する。`DEVICE_ID` / `API_URL` が空、または 4xx の場合は再試行せず失敗とする（設定不備はリトライで直らないため）。設定画面の「生存信号を今すぐ送信（テスト）」で即時に1回送信し、結果をトーストで確認できる。
