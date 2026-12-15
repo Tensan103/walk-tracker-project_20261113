@@ -44,7 +44,7 @@
       <bpmn:outgoing>Flow_2</bpmn:outgoing>
     </bpmn:task>
 
-    <bpmn:task id="Task_AlertAndDetect" name="警告表示 &amp;&#xa;DETECT送信&#xa;(x-api-key)">
+    <bpmn:task id="Task_AlertAndDetect" name="警告表示 &amp;&#xa;DETECT送信&#xa;(任意で座標, x-api-key)">
       <bpmn:incoming>Flow_2</bpmn:incoming>
       <bpmn:outgoing>Flow_3</bpmn:outgoing>
       <bpmn:outgoing>Flow_ToAwsDetect</bpmn:outgoing>
@@ -73,7 +73,7 @@
     </bpmn:task>
 
     <!-- AWS Lane -->
-    <bpmn:task id="Task_VerifyApiKeyAndSave" name="API Key検証 &amp;&#xa;WalkEventsTableへ保存">
+    <bpmn:task id="Task_VerifyApiKeyAndSave" name="API Key・座標検証 &amp;&#xa;WalkEventsTableへ保存">
       <bpmn:incoming>Flow_ToAwsDetect</bpmn:incoming>
       <bpmn:incoming>Flow_ToAwsRelease</bpmn:incoming>
       <bpmn:outgoing>Flow_ToAdmin</bpmn:outgoing>
@@ -96,7 +96,7 @@
       <bpmn:outgoing>Flow_RequestEvents</bpmn:outgoing>
     </bpmn:task>
 
-    <bpmn:task id="Task_ViewTimelineStats" name="タイムライン・実績確認&#xa;死活状態・失敗率・&#xa;稼働推移の確認">
+    <bpmn:task id="Task_ViewTimelineStats" name="タイムライン・実績・&#xa;検知地点マップ確認&#xa;死活状態・失敗率・稼働推移">
       <bpmn:incoming>Flow_ReturnEvents</bpmn:incoming>
       <bpmn:outgoing>Flow_End</bpmn:outgoing>
     </bpmn:task>

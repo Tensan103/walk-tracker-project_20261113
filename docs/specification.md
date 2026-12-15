@@ -13,7 +13,7 @@
 | :--- | :--- | :--- |
 | **Androidアプリ** (`/android-app`) | Kotlin, Jetpack Compose, Foreground Service | 画面ON時の歩行検知、警告表示、検知/解除イベントのAWS送信 |
 | **バックエンド** (`/backend`) | AWS CDK (TypeScript), API Gateway, Lambda (Node.js 22.x), DynamoDB, Cognito, S3, CloudFront | API提供、認証・認可、データ永続化、管理画面ホスティング |
-| **Web管理画面** (`/admin-web-viewer`) | React, TypeScript, Vite, aws-amplify, Vitest | 管理者ログイン、検知タイムライン・実績の可視化、デバイス管理 |
+| **Web管理画面** (`/admin-web-viewer`) | React, TypeScript, Vite, aws-amplify, Leaflet (OpenStreetMap), Vitest | 管理者ログイン、検知タイムライン・実績・検知地点マップの可視化、デバイス管理 |
 
 ---
 
@@ -35,12 +35,16 @@
 - **設定の永続化と検証用スイッチ**:
   - 検知パラメータ、警告タイプ、監視ON/OFF状態は `SharedPreferences` に永続化する。
   - 検証端末での利便性のため、設定画面に監視機能のON/OFF（稼働中 ⇔ 待機中）切り替えスイッチを備える。
+- **検知時の位置情報送信（任意）**:
+  - 設定画面の「検知時に位置情報を送信」トグル（デフォルトOFF、`SharedPreferences` に永続化）をONにすると、位置情報権限（精密/おおよそ）を要求する。拒否された場合はOFFのまま。
+  - ON時は `DETECT` 発生時のみ現在地を1回取得する（常時測位はしない）。警告表示は測位を待たずに即時行い、バックグラウンドで最大3秒の高精度測位 → 取得できなければ直近の位置（最大1秒）にフォールバックして `POST /events` に `latitude` / `longitude` / `accuracy` を添える。取得できない場合・OFF時・`RELEASE` は座標なしで送信する。`DETECT` の `timestamp` は測位待ちに関係なく検知時刻とする。
+  - Android 14 以降は位置情報権限がある場合のみ Foreground Service に `location` タイプを付与する（バックグラウンド起動で拒否された場合は `health` のみで起動し、座標なしで送信を継続）。
 - **生存信号（ハートビート）**:
   - `WorkManager` の定期ジョブ（1時間ごと、ネットワーク接続時のみ）で `POST /heartbeat` に `deviceId`・送信時刻・監視ON/OFF状態を送信する。
   - 5xx・通信エラー時は WorkManager のバックオフで再試行する。`DEVICE_ID` / `API_URL` が空、または 4xx の場合は再試行せず失敗とする（設定不備はリトライで直らないため）。設定画面の「生存信号を今すぐ送信（テスト）」で即時に1回送信し、結果をトーストで確認できる。
 
 ### 3-2. Web管理画面
-全3画面構成とし、ペアリング・フィルタ・ソート・実績集計・20件ページネーションはすべてフロントエンド側で処理する。日付境界はすべて日本時間（JST: `00:00:00.000` 〜 `23:59:59.999`）基準とする。
+全4画面構成（タイムライン／実績／マップ／デバイス管理）とし、ペアリング・フィルタ・ソート・実績集計・20件ページネーションはすべてフロントエンド側で処理する。日付境界はすべて日本時間（JST: `00:00:00.000` 〜 `23:59:59.999`）基準とする。
 
 1. **画面1「タイムライン」**
    - 同一 `deviceId` ごとに時系列昇順で `DETECT` と直後の `RELEASE` をペアリングして1行表示する。
@@ -51,7 +55,12 @@
    - デバイスごとの `DETECT` 件数を集計・一覧表示する（デフォルト期間：JST当月初日〜末日）。
    - `DevicesTable` 登録済みで検知0件のデバイス、および未登録 `deviceId` の検知もすべて表示対象とする。
    - 検知件数による昇順/降順ソート（デフォルト降順）を提供する。
-3. **画面3「デバイス管理」**
+3. **画面3「マップ」**
+   - `GET /events` をタイムラインと同じ処理でペアリングし、検知日時（JST日付範囲）・デバイス名・ユーザー名（部分一致）で絞り込む。
+   - 有効な座標（緯度 -90〜90・経度 -180〜180 の有限数値）を持つ検知のみ、`leaflet` / `react-leaflet` + OpenStreetMap タイルの地図にピン表示する。「位置情報あり: X件 / 絞り込み結果: Y件」で座標なしの件数も把握できる。
+   - 表示範囲はピンに合わせて自動調整する（0件: 東京駅・ズーム12、1件: その地点・ズーム16、2件以上: 全ピンが収まる範囲・最大ズーム16）。
+   - ピンのポップアップに検知日時（JST）・ユーザー名・デバイス名・継続時間・測位精度（ある場合のみ「約±Nm」）を表示する。
+4. **画面4「デバイス管理」**
    - `DevicesTable` に対する新規登録・一覧表示・編集・削除（CRUD）を行う。
    - 最終ハートビートからの経過時間で死活状態をバッジ表示する：2時間以内「正常」（緑）／2時間超〜24時間以内「注意」（黄）／24時間超・未受信「途絶」（赤）。監視OFFの端末には「監視OFF」バッジを併記する。
    - 最終通信日時（JST）を表示する（未受信は `-`）。
@@ -74,7 +83,7 @@
 
 | テーブル名 | パーティションキー | ソートキー | 主な属性 |
 | :--- | :--- | :--- | :--- |
-| **WalkEventsTable** | `deviceId` (String) | `timestamp` (Number / Unix ms) | `category` (`DETECT` / `RELEASE`) |
+| **WalkEventsTable** | `deviceId` (String) | `timestamp` (Number / Unix ms) | `category` (`DETECT` / `RELEASE`)、任意で `latitude` / `longitude`（度）・`accuracy`（測位誤差 m）。座標なしの過去イベントは属性なし |
 | **DevicesTable** | `deviceId` (String) | なし | `userName`, `deviceModel`, `status`, `createdAt`, `lastHeartbeatAt` (Unix ms), `isMonitoringEnabled` |
 | **HeartbeatsTable** | `deviceId` (String) | `timestamp` (Number / Unix ms) | `isMonitoringEnabled`, `ttl`（Unix秒。受信時刻の40日後に自動削除） |
 
@@ -83,17 +92,17 @@
 
 | メソッド & パス | 担当Lambda | 認証方式 | 概要 |
 | :--- | :--- | :--- | :--- |
-| `POST /events` | `WriteEventLambda` | **API Key (`x-api-key`)** | Android端末からの検知・解除イベント登録 |
+| `POST /events` | `WriteEventLambda` | **API Key (`x-api-key`)** | Android端末からの検知・解除イベント登録。位置情報は任意：`latitude` / `longitude` は両方指定時のみ保存（片方のみ・範囲外・非数値は400）、`accuracy` は0以上の数値かつ座標指定時のみ（座標なしの `accuracy` は400）。両方未指定・`null` は従来どおり位置情報なしで保存 |
 | `POST /heartbeat` | `WriteHeartbeatLambda` | **API Key (`x-api-key`)** | 端末の生存信号。`HeartbeatsTable` に履歴を追加し、`DevicesTable` の `lastHeartbeatAt` / `isMonitoringEnabled` を部分更新（未登録なら作成。`isMonitoringEnabled` 省略時は `true`） |
 | `GET /heartbeats?days=N` | `ReadHeartbeatsLambda` | **Cognito Authorizer (JWT)** | 直近N日（既定31、1〜40に丸め）のハートビート履歴を返す（失敗率・期間グラフ用） |
-| `GET /events` | `ReadEventLambda` | **Cognito Authorizer (JWT)** | イベント一覧取得（`DevicesTable` と結合して返却） |
+| `GET /events` | `ReadEventLambda` | **Cognito Authorizer (JWT)** | イベント一覧取得（`DevicesTable` と結合して返却。位置情報は保存されているイベントのみキーを含む） |
 | `GET/POST/PUT /devices` | `DevicesApiLambda` | **Cognito Authorizer (JWT)** | デバイス（所有者）一覧取得・登録・更新 |
 | `DELETE /devices/{deviceId}` | `DevicesApiLambda` | **Cognito Authorizer (JWT)** | デバイス削除 |
 
 ### 4-3. ホスティング・運用自動化設計
 - **ホスティング**: 非公開 S3 バケット + CloudFront（OAC）による HTTPS 配信。SPAルーティング対応（403/404 → `/index.html` 200返却）。
 - **環境変数管理**: 実URLやAPI KeyはGit管理外（`.env`, `.env.local`, `local.properties`）とし、CloudFormation Outputs から `scripts/sync-env.sh` 経由で一括同期する。
-- **運用コマンド**: ルートの `Makefile` により、`make deploy`（バックエンド反映＋環境同期）、`make deploy-web`（Reactビルド＋S3同期＋CloudFrontキャッシュ削除）、`make test-heartbeat`（ハートビート疎通確認）、`backend/Makefile` の `make test-post`（イベント疎通確認）を自動化している。
+- **運用コマンド**: ルートの `Makefile` により、`make deploy`（バックエンド反映＋環境同期）、`make deploy-web`（Reactビルド＋S3同期＋CloudFrontキャッシュ削除）、`make test-heartbeat`（ハートビート疎通確認）、`make test-post`（イベント疎通確認。`LAT` / `LNG` / `ACCURACY` 指定で座標付き）、`make test-post-location`（座標付きの疎通確認）を自動化している。
 - **品質担保**: 管理画面のコアロジック（ペアリング・JST境界・集計・死活判定・生存管理の失敗率計算）に対して Vitest によるユニットテストを導入済み。
 
 ---
@@ -115,4 +124,5 @@
 
 ### 運用・配布自動化
 - [ ] **CI/CD パイプライン構築**: 本番リポジトリ（GitHub / GitLab）確定後、`Makefile` のデプロイ処理をパイプラインへ移植する。
+- [ ] **地図タイルの提供元見直し**: マップ画面は OpenStreetMap 公式タイルサーバーを直接利用している。公式サーバーは利用ポリシー上、大量・業務利用向けではないため、利用規模に応じて商用タイル提供元（または自前ホスティング）へ切り替える。
 - [ ] **Androidアプリの配布・自動アップデート**: 社内配布規模に応じて、S3 + `version.json` による自前アップデート機構または MDM の導入を検討する。

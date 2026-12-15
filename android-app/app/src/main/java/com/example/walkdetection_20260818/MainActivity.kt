@@ -57,6 +57,7 @@ object SettingsRepository {
     private const val KEY_ALERT_TYPE = "alert_type"
     private const val KEY_MONITORING_ENABLED = "monitoring_enabled"
     private const val KEY_DISMISS_MODE = "dismiss_mode"
+    private const val KEY_LOCATION_ENABLED = "location_enabled"
 
     const val DEFAULT_T_SEC = 5
     const val DEFAULT_S_STEPS = 3
@@ -119,6 +120,17 @@ object SettingsRepository {
     fun saveMonitoringEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_MONITORING_ENABLED, enabled)
+            .apply()
+    }
+
+    /** 歩きスマホ検知 (DETECT) 時に位置情報を送信するか。プライバシー配慮のためデフォルト OFF */
+    fun getLocationEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_LOCATION_ENABLED, false)
+
+    fun saveLocationEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_LOCATION_ENABLED, enabled)
             .apply()
     }
 }
@@ -297,6 +309,62 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
     val coroutineScope = rememberCoroutineScope()
     var isHeartbeatSending by remember { mutableStateOf(false) }
 
+    // 検知時の位置情報送信。権限が後から取り消された場合も OFF として表示する
+    var isLocationEnabled by remember {
+        mutableStateOf(
+            SettingsRepository.getLocationEnabled(context) &&
+                LocationProvider.hasLocationPermission(context)
+        )
+    }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            isLocationEnabled = true
+            SettingsRepository.saveLocationEnabled(context, true)
+            refreshServiceForegroundType()
+        } else {
+            Toast.makeText(
+                context,
+                "位置情報を送信するには位置情報の権限が必要です",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    /** 稼働中のサービスに location タイプを付け直す（停止中なら何もしない） */
+    fun refreshServiceForegroundType() {
+        if (!SensorStateRepository.isServiceRunning.value) return
+        val intent = Intent(context, SensorTrackingService::class.java).apply {
+            action = SensorTrackingService.ACTION_REFRESH_FOREGROUND_TYPE
+        }
+        try {
+            ContextCompat.startForegroundService(context, intent)
+        } catch (e: Exception) {
+            Log.e("SettingsScreen", "サービス更新失敗: ${e.message}")
+        }
+    }
+
+    fun onLocationToggle(enabled: Boolean) {
+        if (!enabled) {
+            isLocationEnabled = false
+            SettingsRepository.saveLocationEnabled(context, false)
+        } else if (LocationProvider.hasLocationPermission(context)) {
+            isLocationEnabled = true
+            SettingsRepository.saveLocationEnabled(context, true)
+            refreshServiceForegroundType()
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
+
     fun sendHeartbeatNow() {
         isHeartbeatSending = true
         val workId = HeartbeatWorker.sendNow(context)
@@ -474,6 +542,28 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
                                 context.stopService(Intent(context, SensorTrackingService::class.java))
                             }
                         }
+                    )
+                }
+
+                // ── 位置情報送信スイッチ ─────────────────────────────
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "検知時に位置情報を送信",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = "歩きスマホ検知時のみ現在地を1回取得し、管理画面の地図に表示します",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = isLocationEnabled,
+                        onCheckedChange = { onLocationToggle(it) }
                     )
                 }
 

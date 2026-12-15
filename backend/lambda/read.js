@@ -18,6 +18,7 @@ exports.handler = async () => {
         .sort((a, b) => b.timestamp - a.timestamp)
         .map(ev => {
             const device = deviceMap[ev.deviceId];
+            // ...ev により latitude / longitude / accuracy は保存されている場合のみそのまま返る（座標なしの過去イベントはキー省略）
             return {
                 ...ev,
                 userName: device?.userName ?? '未登録',

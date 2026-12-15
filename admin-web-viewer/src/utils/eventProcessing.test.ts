@@ -5,8 +5,9 @@ import {
   isWithinJstDateRange,
   aggregateDeviceStats,
   compareNullable,
+  filterLocatedEvents,
 } from './eventProcessing';
-import type { WalkEvent, Device } from './eventProcessing';
+import type { WalkEvent, Device, PairedWalkEvent } from './eventProcessing';
 
 // テストデータ生成ヘルパー
 const makeEvent = (
@@ -233,5 +234,72 @@ describe('compareNullable', () => {
 
   it('両方 null なら 0 を返す', () => {
     expect(compareNullable<number>(null, null, numCmp)).toBe(0);
+  });
+});
+
+describe('pairWalkEvents（位置情報の引き継ぎ）', () => {
+  it('DETECT の座標と精度を PairedWalkEvent に引き継ぐ', () => {
+    const events: WalkEvent[] = [
+      { ...makeEvent('A', 1000, 'DETECT'), latitude: 35.681236, longitude: 139.767125, accuracy: 12.5 },
+      { ...makeEvent('A', 5000, 'RELEASE') },
+    ];
+    const [paired] = pairWalkEvents(events);
+    expect(paired.latitude).toBe(35.681236);
+    expect(paired.longitude).toBe(139.767125);
+    expect(paired.accuracy).toBe(12.5);
+    expect(paired.durationMs).toBe(4000);
+  });
+
+  it('未解除の DETECT でも座標を引き継ぎ、精度なしは accuracy キーを持たない', () => {
+    const [paired] = pairWalkEvents([
+      { ...makeEvent('A', 1000, 'DETECT'), latitude: 34.7, longitude: 135.5 },
+    ]);
+    expect(paired).toMatchObject({ latitude: 34.7, longitude: 135.5, releaseTimestamp: null });
+    expect('accuracy' in paired).toBe(false);
+  });
+
+  it('RELEASE 側の座標は使わず、座標なし DETECT は位置キーを持たない', () => {
+    const [paired] = pairWalkEvents([
+      makeEvent('A', 1000, 'DETECT'),
+      { ...makeEvent('A', 5000, 'RELEASE'), latitude: 1, longitude: 2 },
+    ]);
+    expect('latitude' in paired).toBe(false);
+    expect('longitude' in paired).toBe(false);
+  });
+});
+
+describe('filterLocatedEvents', () => {
+  const base: PairedWalkEvent = {
+    deviceId: 'A',
+    userName: 'u',
+    deviceModel: 'm',
+    detectTimestamp: 0,
+    releaseTimestamp: null,
+    durationMs: null,
+  };
+  const at = (id: string, latitude?: number, longitude?: number): PairedWalkEvent => ({
+    ...base,
+    deviceId: id,
+    ...(latitude !== undefined ? { latitude } : {}),
+    ...(longitude !== undefined ? { longitude } : {}),
+  });
+
+  it('有効な座標を持つイベントだけを抽出する', () => {
+    const events = [
+      at('ok', 35.68, 139.76),
+      at('none'),
+      at('latOnly', 35.68),
+      at('nan', NaN, 139.76),
+      at('inf', 35.68, Infinity),
+      at('latOut', 90.0001, 139.76),
+      at('lngOut', 35.68, -180.0001),
+      at('edge', -90, 180),
+      at('zero', 0, 0),
+    ];
+    expect(filterLocatedEvents(events).map(e => e.deviceId)).toEqual(['ok', 'edge', 'zero']);
+  });
+
+  it('空配列は空配列を返す', () => {
+    expect(filterLocatedEvents([])).toEqual([]);
   });
 });

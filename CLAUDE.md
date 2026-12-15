@@ -12,7 +12,7 @@ This is a hybrid monorepo with three independent sub-projects:
 
 - **`android-app/`** — Native Android app (Kotlin, Jetpack Compose, OkHttp). Single-activity app (`MainActivity.kt`) with all sensor logic and UI in one file. Package: `com.example.walkdetection_20260818`.
 - **`backend/`** — AWS CDK stack (TypeScript). Entry point: `bin/backend.ts` → stack in `lib/backend-stack.ts`. Lambda handlers (plain JS) in `lambda/`. Deploys DynamoDB (events/devices/heartbeats), five Lambdas (read/write/devices/writeHeartbeat/readHeartbeats), API Gateway (with Cognito Authorizer + API Key), Cognito User Pool, S3 (OAC), and CloudFront.
-- **`admin-web-viewer/`** — React dashboard (Vite, TypeScript, aws-amplify). Single-page app in `src/App.tsx` with Cognito login, 3-tab navigation (タイムライン/実績/デバイス管理), fetches from API Gateway using Cognito JWT.
+- **`admin-web-viewer/`** — React dashboard (Vite, TypeScript, aws-amplify). Single-page app in `src/App.tsx` with Cognito login, 4-tab navigation (タイムライン/実績/マップ/デバイス管理; map uses leaflet + react-leaflet with OpenStreetMap tiles), fetches from API Gateway using Cognito JWT.
 
 ## Environment Constraints
 
@@ -71,12 +71,12 @@ OkHttp POST ──x-api-key──→  API Gateway /events (POST)
 ```
 
 **DynamoDB schema**:
-- `WalkEventsTable`: PK `deviceId` (String), SK `timestamp` (Number). Attribute: `category` (`"DETECT"` or `"RELEASE"`).
+- `WalkEventsTable`: PK `deviceId` (String), SK `timestamp` (Number). Attributes: `category` (`"DETECT"` or `"RELEASE"`); optional `latitude`, `longitude`, `accuracy` (only on events sent with a location).
 - `DevicesTable`: PK `deviceId` (String). Attributes: `userName`, `deviceModel`, `status`, `createdAt`, `lastHeartbeatAt`, `isMonitoringEnabled`. Items created by heartbeat alone lack the registration attributes.
 - `HeartbeatsTable`: PK `deviceId` (String), SK `timestamp` (Number). Attributes: `isMonitoringEnabled`, `ttl` (Unix seconds, 40 days; DynamoDB TTL).
 
 **Lambda handlers** (`backend/lambda/`): Plain Node.js 22.x using `@aws-sdk/client-dynamodb` v3 Document Client.
-- `write.js` — POST /events (API Key protected)
+- `write.js` — POST /events (API Key protected; optional latitude/longitude must be paired and in range, accuracy >= 0 and only with coordinates → else 400)
 - `read.js` — GET /events (Cognito JWT protected, joins DevicesTable)
 - `devicesApi.js` — CRUD /devices (Cognito JWT protected)
 - `writeHeartbeat.js` — POST /heartbeat (API Key protected; puts history into HeartbeatsTable + partial update of DevicesTable)
@@ -93,6 +93,7 @@ OkHttp POST ──x-api-key──→  API Gateway /events (POST)
 ## Key Configuration Points
 
 - **API URL & secrets**: Stored in env files — never hardcoded in source. After CDK redeploy, run `make sync-env` from the project root to auto-update all env files. See **Environment Variables** section below.
+- **Location on DETECT**: opt-in toggle (`SettingsRepository` `location_enabled`, default off). `LocationProvider.kt` fetches one fix per DETECT (3 s current → 1 s lastLocation fallback, null on failure); the FGS adds `location` type only when permission is granted.
 - **Walking detection parameters**: `T_SEC = 5` (window), `S_STEPS = 3` (threshold) in `SensorLoggerScreen()`.
 
 ## Environment Variables
