@@ -34,6 +34,7 @@ class WalkTrackerApplication : Application() {
         SensorStateRepository.init(this)  // SharedPreferences から AlertType・監視フラグを復元
         registerScreenStateReceiver()
         startServiceIfScreenIsOn()
+        HeartbeatWorker.schedulePeriodic(this)
     }
 
     /**

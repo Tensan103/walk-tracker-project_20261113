@@ -35,6 +35,9 @@
 - **設定の永続化と検証用スイッチ**:
   - 検知パラメータ、警告タイプ、監視ON/OFF状態は `SharedPreferences` に永続化する。
   - 検証端末での利便性のため、設定画面に監視機能のON/OFF（稼働中 ⇔ 待機中）切り替えスイッチを備える。
+- **生存信号（ハートビート）**:
+  - `WorkManager` の定期ジョブ（1時間ごと、ネットワーク接続時のみ）で `POST /heartbeat` に `deviceId`・送信時刻・監視ON/OFF状態を送信する。
+  - 5xx・通信エラー時は WorkManager のバックオフで再試行する。`DEVICE_ID` / `API_URL` が空、または 4xx の場合は再試行せず失敗とする（設定不備はリトライで直らないため）。設定画面の「生存信号を今すぐ送信（テスト）」で即時に1回送信し、結果をトーストで確認できる。
 
 ### 3-2. Web管理画面
 全3画面構成とし、ペアリング・フィルタ・ソート・実績集計・20件ページネーションはすべてフロントエンド側で処理する。日付境界はすべて日本時間（JST: `00:00:00.000` 〜 `23:59:59.999`）基準とする。
@@ -50,6 +53,17 @@
    - 検知件数による昇順/降順ソート（デフォルト降順）を提供する。
 3. **画面3「デバイス管理」**
    - `DevicesTable` に対する新規登録・一覧表示・編集・削除（CRUD）を行う。
+   - 最終ハートビートからの経過時間で死活状態をバッジ表示する：2時間以内「正常」（緑）／2時間超〜24時間以内「注意」（黄）／24時間超・未受信「途絶」（赤）。監視OFFの端末には「監視OFF」バッジを併記する。
+   - 最終通信日時（JST）を表示する（未受信は `-`）。
+   - 未登録の端末もハートビート受信時に `DevicesTable` へ自動作成され、一覧に表示される。
+   - **生存管理モニタリング**: 画面表示時と「最新データに更新」押下時に `GET /devices` と `GET /heartbeats?days=31` を並列取得する（履歴の取得に失敗してもデバイス一覧は表示する）。
+     - 一覧に「失敗率（直近7日）」列を表示する（10%未満 緑／30%未満 橙／それ以上 赤、対象枠なしは `-`）。
+     - 一覧上部の「営業時間設定」で開始時刻・終了時刻（開始 < 終了 の選択肢のみ）・土日除外を変更でき、失敗率とグラフが即時に再計算される。設定はブラウザの `localStorage`（`walk_tracker_business_hours`）に保存し、不正値はデフォルト（平日 9:00〜16:59）に戻す。
+     - 「詳細」ボタンでモーダルを開き、直近7日・30日の失敗率、過去1週間×24時間のヒートマップ、過去30日の日別成功率の棒グラフを表示する。
+   - 失敗率の算出ルール（`src/utils/heartbeatAnalytics.ts`）:
+     - JST の1時間枠を1スロットとし、枠内に1件以上の受信があれば成功、0件なら失敗とする（同一枠の複数受信は1回）。
+     - 分母から除外する枠: 進行中・未来の枠、登録（`createdAt`）前に終了した枠、営業時間外の枠。分母0なら失敗率は `null`。
+     - 直近N日（既定7日）の失敗率、過去1週間×24時間のヒートマップ（受信・監視ON／受信・監視OFF／未来／登録前／営業時間外／未受信）、過去30日の日別成功率・失敗率を算出する。
 
 ---
 
@@ -61,7 +75,8 @@
 | テーブル名 | パーティションキー | ソートキー | 主な属性 |
 | :--- | :--- | :--- | :--- |
 | **WalkEventsTable** | `deviceId` (String) | `timestamp` (Number / Unix ms) | `category` (`DETECT` / `RELEASE`) |
-| **DevicesTable** | `deviceId` (String) | なし | `userName`, `deviceModel`, `status`, `createdAt` |
+| **DevicesTable** | `deviceId` (String) | なし | `userName`, `deviceModel`, `status`, `createdAt`, `lastHeartbeatAt` (Unix ms), `isMonitoringEnabled` |
+| **HeartbeatsTable** | `deviceId` (String) | `timestamp` (Number / Unix ms) | `isMonitoringEnabled`, `ttl`（Unix秒。受信時刻の40日後に自動削除） |
 
 ### 4-2. API設計（API Gateway + Lambda Node.js 22.x）
 管理画面用APIとAndroid用APIで認証方式を明確に分離する。
@@ -69,6 +84,8 @@
 | メソッド & パス | 担当Lambda | 認証方式 | 概要 |
 | :--- | :--- | :--- | :--- |
 | `POST /events` | `WriteEventLambda` | **API Key (`x-api-key`)** | Android端末からの検知・解除イベント登録 |
+| `POST /heartbeat` | `WriteHeartbeatLambda` | **API Key (`x-api-key`)** | 端末の生存信号。`HeartbeatsTable` に履歴を追加し、`DevicesTable` の `lastHeartbeatAt` / `isMonitoringEnabled` を部分更新（未登録なら作成。`isMonitoringEnabled` 省略時は `true`） |
+| `GET /heartbeats?days=N` | `ReadHeartbeatsLambda` | **Cognito Authorizer (JWT)** | 直近N日（既定31、1〜40に丸め）のハートビート履歴を返す（失敗率・期間グラフ用） |
 | `GET /events` | `ReadEventLambda` | **Cognito Authorizer (JWT)** | イベント一覧取得（`DevicesTable` と結合して返却） |
 | `GET/POST/PUT /devices` | `DevicesApiLambda` | **Cognito Authorizer (JWT)** | デバイス（所有者）一覧取得・登録・更新 |
 | `DELETE /devices/{deviceId}` | `DevicesApiLambda` | **Cognito Authorizer (JWT)** | デバイス削除 |
@@ -76,8 +93,8 @@
 ### 4-3. ホスティング・運用自動化設計
 - **ホスティング**: 非公開 S3 バケット + CloudFront（OAC）による HTTPS 配信。SPAルーティング対応（403/404 → `/index.html` 200返却）。
 - **環境変数管理**: 実URLやAPI KeyはGit管理外（`.env`, `.env.local`, `local.properties`）とし、CloudFormation Outputs から `scripts/sync-env.sh` 経由で一括同期する。
-- **運用コマンド**: ルートの `Makefile` により、`make deploy`（バックエンド反映＋環境同期）、`make deploy-web`（Reactビルド＋S3同期＋CloudFrontキャッシュ削除）、`make test-post`（疎通確認）を自動化している。
-- **品質担保**: 管理画面のコアロジック（ペアリング・JST境界・集計）に対して Vitest によるユニットテストを導入済み。
+- **運用コマンド**: ルートの `Makefile` により、`make deploy`（バックエンド反映＋環境同期）、`make deploy-web`（Reactビルド＋S3同期＋CloudFrontキャッシュ削除）、`make test-heartbeat`（ハートビート疎通確認）、`backend/Makefile` の `make test-post`（イベント疎通確認）を自動化している。
+- **品質担保**: 管理画面のコアロジック（ペアリング・JST境界・集計・死活判定・生存管理の失敗率計算）に対して Vitest によるユニットテストを導入済み。
 
 ---
 
