@@ -167,9 +167,14 @@ class SensorTrackingService : Service() {
                 SensorStateRepository.addWalkHistoryItem(
                     WalkHistoryItem(detectMs, releaseMs, durationSec, stepsWalked)
                 )
+                ComparisonLogger.log(
+                    ComparisonLogger.SOURCE_STEP, "RELEASE",
+                    "サービス停止 / ${durationSec}秒 / ${stepsWalked}歩", releaseMs
+                )
                 detectStartMs = null
                 detectStartStepCount = null
             }
+            ComparisonLogger.updateStepStatus("待機中")
             // serviceScope はこの後 cancel するため、プロセス寿命の applicationScope で送信する
             (applicationContext as WalkTrackerApplication).applicationScope.launch {
                 sendEventToAWS("RELEASE")
@@ -179,6 +184,7 @@ class SensorTrackingService : Service() {
 
         // センサー解除
         sensorEventListener?.let { sensorManager.unregisterListener(it) }
+        ActivityRecognitionManager.stop(this)
         walkingTimeoutJob?.cancel()
 
         // ロギング中であれば同期的にファイルを閉じる
@@ -217,6 +223,7 @@ class SensorTrackingService : Service() {
         SensorStateRepository.reset()
         SensorStateRepository.updateServiceRunning(true)
         registerSensors()
+        ActivityRecognitionManager.startIfEnabled(this)  // 比較検証 ON 時のみ AR をシャドーモードで並行稼働
         isInitialized = true
         Log.d(TAG, "Service initialized")
     }
@@ -349,6 +356,11 @@ class SensorTrackingService : Service() {
                 detectStartMs = detectMs                     // DETECT 時刻を記録
                 detectStartStepCount = stepCount             // DETECT 時の歩数を記録
                 triggerAlert()                               // 警告は測位を待たずに即時表示
+                ComparisonLogger.log(
+                    ComparisonLogger.SOURCE_STEP, "DETECT",
+                    "直近${tSec}秒で${stepTimestamps.size}歩", detectMs
+                )
+                ComparisonLogger.updateStepStatus("検知中")
                 serviceScope.launch {
                     // 測位に最大数秒かかっても検知時刻がずれないよう、timestamp は検知時点の値を使う
                     val location = locationProvider.fetchLocationOrNull(3000L)
@@ -373,9 +385,14 @@ class SensorTrackingService : Service() {
                 SensorStateRepository.addWalkHistoryItem(
                     WalkHistoryItem(detectMs, releaseMs, durationSec, stepsWalked)
                 )
+                ComparisonLogger.log(
+                    ComparisonLogger.SOURCE_STEP, "RELEASE",
+                    "${durationSec}秒 / ${stepsWalked}歩", releaseMs
+                )
                 detectStartMs = null
                 detectStartStepCount = null
             }
+            ComparisonLogger.updateStepStatus("待機中")
 
             removeOverlay()
             sendEventToAWS("RELEASE")

@@ -94,6 +94,7 @@ OkHttp POST ──x-api-key──→  API Gateway /events (POST)
 
 - **API URL & secrets**: Stored in env files — never hardcoded in source. After CDK redeploy, run `make sync-env` from the project root to auto-update all env files. See **Environment Variables** section below.
 - **Location on DETECT**: opt-in toggle (`SettingsRepository` `location_enabled`, default off). `LocationProvider.kt` fetches one fix per DETECT (3 s current → 1 s lastLocation fallback, null on failure); the FGS adds `location` type only when permission is granted.
+- **AR comparison (shadow mode)**: opt-in toggle (`ar_comparison_enabled`, default off). `ActivityRecognitionManager` registers Transition API (WALKING/RUNNING/IN_VEHICLE) while the service runs; `ActivityTransitionReceiver` only logs to `ComparisonLogger` (in-memory, 200 entries) — never alerts or POSTs. `ComparisonLogScreen` shows both sources and copies CSV.
 - **Walking detection parameters**: `T_SEC = 5` (window), `S_STEPS = 3` (threshold) in `SensorLoggerScreen()`.
 
 ## Environment Variables
