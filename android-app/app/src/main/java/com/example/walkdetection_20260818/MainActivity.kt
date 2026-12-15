@@ -308,7 +308,7 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
             val message = if (info?.state == WorkInfo.State.SUCCEEDED) {
                 "生存信号を送信しました"
             } else {
-                "生存信号の送信に失敗しました（ネットワーク / API_KEY を確認してください）"
+                "生存信号の送信に失敗しました（ネットワーク / local.properties の API_URL・API_KEY・DEVICE_ID を確認してください）"
             }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }

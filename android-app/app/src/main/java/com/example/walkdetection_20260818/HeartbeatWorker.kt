@@ -33,14 +33,27 @@ class HeartbeatWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val isManual = inputData.getBoolean(KEY_MANUAL, false)
+        val deviceId = BuildConfig.DEVICE_ID.trim()
+        val apiUrl = BuildConfig.API_URL.trim()
+
+        // 設定不備は再試行しても直らないため、送信せず失敗で終える
+        if (deviceId.isEmpty()) {
+            Log.e(TAG, "ハートビート送信中止: DEVICE_ID が未設定です (local.properties を確認)")
+            return@withContext Result.failure()
+        }
+        if (apiUrl.isEmpty()) {
+            Log.e(TAG, "ハートビート送信中止: API_URL が未設定です (local.properties を確認)")
+            return@withContext Result.failure()
+        }
+
         val body = JSONObject().apply {
-            put("deviceId", BuildConfig.DEVICE_ID)
+            put("deviceId", deviceId)
             put("timestamp", System.currentTimeMillis())
             put("isMonitoringEnabled", SettingsRepository.getMonitoringEnabled(applicationContext))
         }.toString().toRequestBody("application/json".toMediaType())
 
         val request = Request.Builder()
-            .url("${BuildConfig.API_URL.trimEnd('/')}/heartbeat")
+            .url("${apiUrl.trimEnd('/')}/heartbeat")
             .post(body)
             .header("x-api-key", BuildConfig.API_KEY)
             .build()
