@@ -25,7 +25,7 @@ function formatJst(ts: number | null): string {
 
 export function EventsPage() {
   const [events, setEvents] = useState<WalkEvent[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true); // マウント直後に取得を開始するため true で始める
   const [error, setError] = useState<string | null>(null);
 
   const [startDate, setStartDate] = useState('');
@@ -38,9 +38,15 @@ export function EventsPage() {
 
   const [currentPage, setCurrentPage] = useState(1);
 
+  /** 「更新」ボタン用: 読み込み表示を出してから取得する */
   const fetchEvents = async () => {
     setLoading(true);
     setError(null);
+    await loadEvents();
+  };
+
+  /** 取得本体。state 更新はすべて await の後に行う（effect から同期的に setState しないため） */
+  const loadEvents = async () => {
     try {
       const res = await authFetch(EVENTS_URL);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -53,9 +59,15 @@ export function EventsPage() {
     }
   };
 
-  useEffect(() => { fetchEvents(); }, []);
+  useEffect(() => { loadEvents(); }, []);
 
-  useEffect(() => { setCurrentPage(1); }, [startDate, endDate, deviceModelFilter, userNameFilter, sortKey, sortDir]);
+  // フィルタ・ソート条件が変わったら1ページ目に戻す（effect ではなくレンダー中に調整する React 推奨パターン）
+  const pageResetKey = JSON.stringify([startDate, endDate, deviceModelFilter, userNameFilter, sortKey, sortDir]);
+  const [prevPageResetKey, setPrevPageResetKey] = useState(pageResetKey);
+  if (pageResetKey !== prevPageResetKey) {
+    setPrevPageResetKey(pageResetKey);
+    setCurrentPage(1);
+  }
 
   const paired = useMemo(() => pairWalkEvents(events), [events]);
 

@@ -19,7 +19,7 @@ const EMPTY_HEARTBEATS: HeartbeatRecord[] = [];
 
 export function DevicesPage() {
   const [devices, setDevices] = useState<Device[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true); // マウント直後に取得を開始するため true で始める
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -44,6 +44,11 @@ export function DevicesPage() {
     setLoading(true);
     setError(null);
     setHeartbeatError(null);
+    await loadDevices();
+  };
+
+  /** 取得本体。state 更新はすべて await の後に行う（effect から同期的に setState しないため） */
+  const loadDevices = async () => {
     try {
       const [devicesRes, heartbeatsRes] = await Promise.all([
         authFetch(DEVICES_URL),
@@ -156,7 +161,7 @@ export function DevicesPage() {
     setEditForm({ userName: d.userName ?? '', deviceModel: d.deviceModel ?? '' });
   };
 
-  useEffect(() => { fetchDevices(); }, []);
+  useEffect(() => { loadDevices(); }, []);
 
   // ── UI ───────────────────────────────────────────────
 

@@ -15,7 +15,7 @@ const PAGE_SIZE = 20;
 export function StatsScreen() {
   const [events, setEvents] = useState<WalkEvent[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true); // マウント直後に取得を開始するため true で始める
   const [error, setError] = useState<string | null>(null);
 
   const initRange = getCurrentMonthRangeJst();
@@ -25,9 +25,15 @@ export function StatsScreen() {
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [currentPage, setCurrentPage] = useState(1);
 
+  /** 「更新」ボタン用: 読み込み表示を出してから取得する */
   const fetchData = async () => {
     setLoading(true);
     setError(null);
+    await loadData();
+  };
+
+  /** 取得本体。state 更新はすべて await の後に行う（effect から同期的に setState しないため） */
+  const loadData = async () => {
     try {
       const [eventsRes, devicesRes] = await Promise.all([authFetch(EVENTS_URL), authFetch(DEVICES_URL)]);
       if (!eventsRes.ok) throw new Error(`events: HTTP ${eventsRes.status}`);
@@ -45,8 +51,15 @@ export function StatsScreen() {
     }
   };
 
-  useEffect(() => { fetchData(); }, []);
-  useEffect(() => { setCurrentPage(1); }, [startDate, endDate, sortDir]);
+  useEffect(() => { loadData(); }, []);
+
+  // 期間・ソート条件が変わったら1ページ目に戻す（effect ではなくレンダー中に調整する React 推奨パターン）
+  const pageResetKey = JSON.stringify([startDate, endDate, sortDir]);
+  const [prevPageResetKey, setPrevPageResetKey] = useState(pageResetKey);
+  if (pageResetKey !== prevPageResetKey) {
+    setPrevPageResetKey(pageResetKey);
+    setCurrentPage(1);
+  }
 
   const resetToCurrentMonth = () => {
     const { startDate: s, endDate: e } = getCurrentMonthRangeJst();
