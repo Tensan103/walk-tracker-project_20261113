@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -19,7 +20,10 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -80,7 +84,7 @@ class SensorTrackingService : Service() {
     private var detectStartStepCount: Int? = null
 
     // SYSTEM_ALERT_WINDOW オーバーレイ View の参照 (表示中は非 null)
-    private var overlayView: android.view.View? = null
+    private var overlayView: View? = null
 
     private val awsApiUrl = BuildConfig.API_URL
     private val awsApiKey = BuildConfig.API_KEY
@@ -455,9 +459,8 @@ class SensorTrackingService : Service() {
     }
 
     /**
-     * SYSTEM_ALERT_WINDOW 権限を使い、最前面に警告 View を表示する。
-     * 画面オン/オフ問わず他アプリの上に赤い警告を重ねる。
-     * RELEASE 時またはタップ時に removeOverlay() で破棄する。
+     * SYSTEM_ALERT_WINDOW 権限を使い、全画面の警告 View を最前面に表示する。
+     * 手動解除の方法は DismissMode に従う。歩行停止 (RELEASE) やサービス停止時は removeOverlay() で破棄する。
      */
     private fun showOverlayAlert() {
         if (!Settings.canDrawOverlays(this)) {
@@ -468,27 +471,20 @@ class SensorTrackingService : Service() {
 
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, // 画面いっぱいに広げる場合
-            WindowManager.LayoutParams.MATCH_PARENT, // 縦はコンテンツの高さ
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, // ←★これが必要！
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or // ★裏のアプリの操作を妨げないようにするフラグ
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 120
+            gravity = Gravity.TOP or Gravity.START
         }
 
-        // 表示位置の設定（例：画面上部に出す）
-        params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-
-        val view = TextView(this).apply {
-            text = "🚶 歩行検知！"
-            textSize = 20f
-            setBackgroundColor(Color.argb(220, 211, 47, 47))  // 半透明赤
-            setTextColor(Color.WHITE)
-            setPadding(48, 24, 48, 24)
-            setOnClickListener { removeOverlay() }
+        val view = when (SensorStateRepository.dismissMode.value) {
+            DismissMode.CLOSE_BUTTON -> createCloseButtonOverlay()
+            DismissMode.TRIPLE_TAP_CRACK -> CrackOverlayView(this) { removeOverlay(it) }
         }
 
         overlayView = view
@@ -496,15 +492,67 @@ class SensorTrackingService : Service() {
         Log.d(TAG, "オーバーレイ表示")
     }
 
-    /** オーバーレイ View を WindowManager から取り外す (メインスレッドで実行)。 */
-    private fun removeOverlay() {
+    /** 「閉じる」ボタンでのみ解除できるオーバーレイ。背景は clickable にしてタップを消費し、背面アプリへ通さない。 */
+    private fun createCloseButtonOverlay(): View {
+        val density = resources.displayMetrics.density
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(200, 211, 47, 47))
+            isClickable = true
+        }
+
+        val message = TextView(this).apply {
+            text = "🚶 歩行検知！\n\n歩きスマホは危険です"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        root.addView(
+            message,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+
+        val closeButton = Button(this).apply {
+            text = "閉じる"
+            textSize = 20f
+            setTextColor(Color.rgb(211, 47, 47))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = 28f * density
+            }
+            setOnClickListener { removeOverlay(root) }
+        }
+        root.addView(
+            closeButton,
+            FrameLayout.LayoutParams(
+                (240 * density).toInt(),
+                (56 * density).toInt(),
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply { bottomMargin = (96 * density).toInt() }
+        )
+        return root
+    }
+
+    /**
+     * オーバーレイ View を WindowManager から取り外す (メインスレッドで実行)。
+     * 手動解除・RELEASE・onDestroy から重複して呼ばれても安全なよう、表示中の View がある場合のみ処理する。
+     * @param target 指定時は、それが現在表示中の View と一致する場合のみ破棄する
+     *               (解除アニメーション中に次の警告が表示された場合に、新しい警告を誤って消さないため)。
+     */
+    private fun removeOverlay(target: View? = null) {
         Handler(Looper.getMainLooper()).post {
-            overlayView?.let { view ->
-                try {
-                    (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(view)
-                    Log.d(TAG, "オーバーレイ破棄")
-                } catch (_: Exception) {}
-                overlayView = null
+            val view = overlayView ?: return@post
+            if (target != null && target !== view) return@post
+            overlayView = null
+            view.animate().cancel()
+            try {
+                (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(view)
+                Log.d(TAG, "オーバーレイ破棄")
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "オーバーレイ破棄失敗 (既に破棄済み): ${e.message}")
             }
         }
     }

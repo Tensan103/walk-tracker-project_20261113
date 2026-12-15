@@ -52,6 +52,7 @@ object SettingsRepository {
     private const val KEY_R_SEC = "r_sec"
     private const val KEY_ALERT_TYPE = "alert_type"
     private const val KEY_MONITORING_ENABLED = "monitoring_enabled"
+    private const val KEY_DISMISS_MODE = "dismiss_mode"
 
     const val DEFAULT_T_SEC = 5
     const val DEFAULT_S_STEPS = 3
@@ -92,6 +93,18 @@ object SettingsRepository {
     fun saveAlertType(context: Context, type: AlertType) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_ALERT_TYPE, type.name)
+            .apply()
+    }
+
+    fun getDismissMode(context: Context): DismissMode {
+        val name = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_DISMISS_MODE, DismissMode.CLOSE_BUTTON.name) ?: DismissMode.CLOSE_BUTTON.name
+        return try { DismissMode.valueOf(name) } catch (_: IllegalArgumentException) { DismissMode.CLOSE_BUTTON }
+    }
+
+    fun saveDismissMode(context: Context, mode: DismissMode) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_DISMISS_MODE, mode.name)
             .apply()
     }
 
@@ -273,6 +286,7 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val alertType by SensorStateRepository.alertType.collectAsState()
+    val dismissMode by SensorStateRepository.dismissMode.collectAsState()
     val isMonitoringEnabled by SensorStateRepository.isMonitoringEnabled.collectAsState()
     val isServiceRunning by SensorStateRepository.isServiceRunning.collectAsState()
 
@@ -529,6 +543,52 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
                             RadioButton(
                                 selected = alertType == type,
                                 onClick = null  // 親 Row が onClick を処理
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                Text(
+                    text = "オーバーレイ警告の解除方式",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "「オーバーレイ警告を表示」選択時に、手動で警告を閉じる方法を選択します。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                val dismissOptions = listOf(
+                    DismissMode.CLOSE_BUTTON to "「閉じる」ボタン",
+                    DismissMode.TRIPLE_TAP_CRACK to "3回タップ（ひび割れ演出）"
+                )
+                Column {
+                    dismissOptions.forEach { (mode, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = dismissMode == mode,
+                                    onClick = {
+                                        SensorStateRepository.updateDismissMode(mode)
+                                        SettingsRepository.saveDismissMode(context, mode)
+                                    },
+                                    role = Role.RadioButton
+                                )
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = dismissMode == mode,
+                                onClick = null
                             )
                             Text(
                                 text = label,
