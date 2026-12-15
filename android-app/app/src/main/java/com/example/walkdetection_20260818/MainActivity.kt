@@ -331,6 +331,19 @@ fun SettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     var isHeartbeatSending by remember { mutableStateOf(false) }
 
+    /** 稼働中のサービスに location タイプを付け直す（停止中なら何もしない） */
+    fun refreshServiceForegroundType() {
+        if (!SensorStateRepository.isServiceRunning.value) return
+        val intent = Intent(context, SensorTrackingService::class.java).apply {
+            action = SensorTrackingService.ACTION_REFRESH_FOREGROUND_TYPE
+        }
+        try {
+            ContextCompat.startForegroundService(context, intent)
+        } catch (e: Exception) {
+            Log.e("SettingsScreen", "サービス更新失敗: ${e.message}")
+        }
+    }
+
     // 検知時の位置情報送信。権限が後から取り消された場合も OFF として表示する
     var isLocationEnabled by remember {
         mutableStateOf(
@@ -398,19 +411,6 @@ fun SettingsScreen(
             arPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
         } else {
             applyArComparison(enabled)
-        }
-    }
-
-    /** 稼働中のサービスに location タイプを付け直す（停止中なら何もしない） */
-    fun refreshServiceForegroundType() {
-        if (!SensorStateRepository.isServiceRunning.value) return
-        val intent = Intent(context, SensorTrackingService::class.java).apply {
-            action = SensorTrackingService.ACTION_REFRESH_FOREGROUND_TYPE
-        }
-        try {
-            ContextCompat.startForegroundService(context, intent)
-        } catch (e: Exception) {
-            Log.e("SettingsScreen", "サービス更新失敗: ${e.message}")
         }
     }
 
