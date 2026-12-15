@@ -84,7 +84,7 @@
       <bpmn:outgoing>Flow_ReturnEvents</bpmn:outgoing>
     </bpmn:task>
 
-    <bpmn:task id="Task_UpdateHeartbeat" name="API Key検証 &amp;&#xa;DevicesTable&#xa;最終通信日時更新">
+    <bpmn:task id="Task_UpdateHeartbeat" name="API Key検証 &amp;&#xa;履歴保存(TTL40日) &amp;&#xa;最終通信日時更新">
       <bpmn:incoming>Flow_HB2</bpmn:incoming>
       <bpmn:outgoing>Flow_HB3</bpmn:outgoing>
     </bpmn:task>
@@ -114,7 +114,7 @@
     <bpmn:sequenceFlow id="Flow_ToAwsDetect" name="POST DETECT" sourceRef="Task_AlertAndDetect" targetRef="Task_VerifyApiKeyAndSave" />
     <bpmn:sequenceFlow id="Flow_ToAwsRelease" name="POST RELEASE" sourceRef="Task_ReleaseAndSend" targetRef="Task_VerifyApiKeyAndSave" />
     <bpmn:sequenceFlow id="Flow_ToAdmin" name="データ蓄積" sourceRef="Task_VerifyApiKeyAndSave" targetRef="Task_AdminLogin" />
-    <bpmn:sequenceFlow id="Flow_RequestEvents" name="GET /events, /devices (JWT)" sourceRef="Task_AdminLogin" targetRef="Task_AuthCognitoAndJoin" />
+    <bpmn:sequenceFlow id="Flow_RequestEvents" name="GET /events, /devices,&#xa;/heartbeats (JWT)" sourceRef="Task_AdminLogin" targetRef="Task_AuthCognitoAndJoin" />
     <bpmn:sequenceFlow id="Flow_ReturnEvents" name="結合データ" sourceRef="Task_AuthCognitoAndJoin" targetRef="Task_ViewTimelineStats" />
     <bpmn:sequenceFlow id="Flow_HB1" sourceRef="StartEvent_HeartbeatTimer" targetRef="Task_SendHeartbeat" />
     <bpmn:sequenceFlow id="Flow_HB2" name="POST /heartbeat" sourceRef="Task_SendHeartbeat" targetRef="Task_UpdateHeartbeat" />

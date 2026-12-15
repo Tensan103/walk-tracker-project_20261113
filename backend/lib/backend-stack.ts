@@ -56,14 +56,36 @@ export class BackendStack extends cdk.Stack {
     devicesTable.grantReadData(readLambda);
     readLambda.addEnvironment('DEVICES_TABLE_NAME', devicesTable.tableName);
 
-    // 5-2. Lambda: 端末ハートビート（DevicesTable の lastHeartbeatAt / isMonitoringEnabled を更新）
-    const heartbeatLambda = new lambda.Function(this, 'HeartbeatLambda', {
-      runtime: lambda.Runtime.NODEJS_22_X,
-      handler: 'heartbeat.handler',
-      code: lambda.Code.fromAsset('lambda'),
-      environment: { TABLE_NAME: devicesTable.tableName },
+    // 5-2. DynamoDB: ハートビート履歴（失敗率・期間グラフ用。ttl 属性で40日後に自動削除）
+    const heartbeatsTable = new dynamodb.Table(this, 'HeartbeatsTable', {
+      partitionKey: { name: 'deviceId', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'timestamp', type: dynamodb.AttributeType.NUMBER },
+      timeToLiveAttribute: 'ttl',
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
-    devicesTable.grantWriteData(heartbeatLambda);
+
+    // 5-3. Lambda: ハートビート受信（HeartbeatsTable へ履歴追加 + DevicesTable の直近状態を更新）
+    const writeHeartbeatLambda = new lambda.Function(this, 'WriteHeartbeatLambda', {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: 'writeHeartbeat.handler',
+      code: lambda.Code.fromAsset('lambda'),
+      environment: {
+        HEARTBEATS_TABLE_NAME: heartbeatsTable.tableName,
+        DEVICES_TABLE_NAME: devicesTable.tableName,
+      },
+    });
+    heartbeatsTable.grantWriteData(writeHeartbeatLambda);
+    devicesTable.grantWriteData(writeHeartbeatLambda);
+
+    // 5-4. Lambda: ハートビート履歴取得（管理画面用）
+    const readHeartbeatsLambda = new lambda.Function(this, 'ReadHeartbeatsLambda', {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: 'readHeartbeats.handler',
+      code: lambda.Code.fromAsset('lambda'),
+      environment: { TABLE_NAME: heartbeatsTable.tableName },
+    });
+    heartbeatsTable.grantReadData(readHeartbeatsLambda);
 
     // 6. Cognito User Pool（管理画面用）
     const userPool = new cognito.UserPool(this, 'AdminUserPool', {
@@ -169,8 +191,15 @@ export class BackendStack extends cdk.Stack {
 
     // POST /heartbeat: APIキー必須（Androidアプリの定期生存信号）
     const heartbeat = api.root.addResource('heartbeat');
-    heartbeat.addMethod('POST', new apigateway.LambdaIntegration(heartbeatLambda), {
+    heartbeat.addMethod('POST', new apigateway.LambdaIntegration(writeHeartbeatLambda), {
       apiKeyRequired: true,
+    });
+
+    // GET /heartbeats?days=N: Cognito認証必須（管理画面の死活履歴グラフ用）
+    const heartbeats = api.root.addResource('heartbeats');
+    heartbeats.addMethod('GET', new apigateway.LambdaIntegration(readHeartbeatsLambda), {
+      authorizer: cognitoAuthorizer,
+      authorizationType: apigateway.AuthorizationType.COGNITO,
     });
 
     // 10. S3 + CloudFront（Reactアプリ静的ホスティング）

@@ -5,9 +5,15 @@
 #   make sync-env      — CDK Outputs を取得し全 .env / local.properties を更新
 #   make deploy        — CDK デプロイ + sync-env を一括実行
 #   make deploy-web    — 管理画面をビルドして S3 に同期し CloudFront を無効化
+#   make test-heartbeat — POST /heartbeat の疎通確認（x-api-key 付き）
 # ==============================================================================
 
-.PHONY: help sync-env deploy deploy-web
+DEVICE_ID ?= test-device-001
+
+# .env は sync-env で書き換わるため、Make 変数として読まずレシピ内のサブシェルで都度読み込む
+LOAD_ENV = [ -f ./.env ] && . ./.env;
+
+.PHONY: help sync-env deploy deploy-web test-heartbeat check-url check-api-key
 
 help:
 	@echo "========================================"
@@ -27,6 +33,9 @@ help:
 	@echo "      3. S3 にアップロード（--delete で古いファイルを削除）"
 	@echo "      4. CloudFront キャッシュを無効化"
 	@echo "      5. WEB_URL を表示"
+	@echo ""
+	@echo "  make test-heartbeat [DEVICE_ID=<id>]"
+	@echo "      POST /heartbeat に x-api-key 付きでテスト送信（既定 DEVICE_ID=$(DEVICE_ID)）"
 	@echo ""
 
 sync-env:
@@ -54,3 +63,25 @@ deploy-web:
 	@echo ""
 	@echo ">>> デプロイ完了!"
 	@( . ./.env && echo "    WEB_URL: $${WEB_URL}" )
+
+check-url:
+	@( $(LOAD_ENV) \
+	if [ -z "$${API_URL}" ] || echo "$${API_URL}" | grep -q "xxxxxxxxxx"; then \
+		echo "エラー: API_URL が未設定です。make sync-env を実行してください。"; exit 1; \
+	fi )
+
+check-api-key:
+	@( $(LOAD_ENV) \
+	if [ -z "$${API_KEY}" ]; then \
+		echo "エラー: API_KEY が未設定です。make sync-env を実行してから再試行してください。"; exit 1; \
+	fi )
+
+test-heartbeat: check-url check-api-key
+	@( $(LOAD_ENV) \
+	TIMESTAMP=$$(date +%s%3N); \
+	echo ">>> POST $${API_URL}/heartbeat (deviceId=$(DEVICE_ID), isMonitoringEnabled=true, timestamp=$$TIMESTAMP)"; \
+	curl -sS -w "\nHTTP Status: %{http_code}\n" \
+		-X POST "$${API_URL}/heartbeat" \
+		-H "Content-Type: application/json" \
+		-H "x-api-key: $${API_KEY}" \
+		-d "{\"deviceId\":\"$(DEVICE_ID)\",\"timestamp\":$$TIMESTAMP,\"isMonitoringEnabled\":true}" )

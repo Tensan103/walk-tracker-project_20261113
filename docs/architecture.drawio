@@ -7,7 +7,7 @@
 
         <!-- AWS Cloud Boundary -->
         <mxCell id="aws_cloud" value="AWS Cloud (ap-northeast-1)" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;align=left;spacingLeft=12;spacingTop=8;fillColor=#F8F9FA;strokeColor=#232F3E;strokeWidth=2;fontStyle=1;fontSize=14;" vertex="1" parent="1">
-          <mxGeometry x="300" y="60" width="820" height="660" as="geometry" />
+          <mxGeometry x="300" y="60" width="820" height="760" as="geometry" />
         </mxCell>
 
         <!-- Client: Android Device -->
@@ -53,13 +53,21 @@
           <mxGeometry x="640" y="500" width="160" height="60" as="geometry" />
         </mxCell>
 
-        <mxCell id="lambda_heartbeat" value="HeartbeatLambda&#xa;(Node.js 22.x)&#xa;POST /heartbeat" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#D6B656;fontSize=11;" vertex="1" parent="1">
+        <mxCell id="lambda_heartbeat" value="WriteHeartbeatLambda&#xa;(Node.js 22.x)&#xa;POST /heartbeat" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#D6B656;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="640" y="615" width="160" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lambda_read_heartbeats" value="ReadHeartbeatsLambda&#xa;(Node.js 22.x)&#xa;GET /heartbeats" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#D6B656;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="640" y="720" width="160" height="60" as="geometry" />
         </mxCell>
 
         <!-- DynamoDB Tables -->
         <mxCell id="ddb_events" value="DynamoDB&#xa;WalkEventsTable&#xa;PK: deviceId&#xa;SK: timestamp" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#DAE8FC;strokeColor=#6C8EBF;fontStyle=1;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="910" y="450" width="150" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ddb_heartbeats" value="DynamoDB&#xa;HeartbeatsTable&#xa;PK: deviceId / SK: timestamp&#xa;(TTL 40日)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#DAE8FC;strokeColor=#6C8EBF;fontStyle=1;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="910" y="650" width="170" height="100" as="geometry" />
         </mxCell>
 
         <mxCell id="ddb_devices" value="DynamoDB&#xa;DevicesTable&#xa;PK: deviceId&#xa;(ユーザー・端末統合)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#DAE8FC;strokeColor=#6C8EBF;fontStyle=1;fontSize=11;" vertex="1" parent="1">
@@ -120,6 +128,17 @@
           <mxGeometry relative="1" as="geometry">
             <Array as="points"><mxPoint x="1090" y="645" /><mxPoint x="1090" y="340" /></Array>
           </mxGeometry>
+        </mxCell>
+        <mxCell id="e16" value="PutItem" style="endArrow=classic;html=1;exitX=1;exitY=0.3;entryX=0;entryY=0.3;" edge="1" parent="1" source="lambda_heartbeat" target="ddb_heartbeats">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e17" style="endArrow=classic;html=1;exitX=0.25;exitY=1;entryX=0;entryY=0.5;" edge="1" parent="1" source="apigw" target="lambda_read_heartbeats">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="402" y="750" /></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e18" value="Scan" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.8;" edge="1" parent="1" source="lambda_read_heartbeats" target="ddb_heartbeats">
+          <mxGeometry relative="1" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>
