@@ -12,7 +12,7 @@ This is a hybrid monorepo with three independent sub-projects:
 
 - **`android-app/`** — Native Android app (Kotlin, Jetpack Compose, OkHttp). Single-activity app (`MainActivity.kt`) with all sensor logic and UI in one file. Package: `com.example.walkdetection_20260818`.
 - **`backend/`** — AWS CDK stack (TypeScript). Entry point: `bin/backend.ts` → stack in `lib/backend-stack.ts`. Lambda handlers (plain JS) in `lambda/`. Deploys DynamoDB (events/devices/heartbeats), five Lambdas (read/write/devices/writeHeartbeat/readHeartbeats), API Gateway (with Cognito Authorizer + API Key), Cognito User Pool, S3 (OAC), and CloudFront.
-- **`admin-web-viewer/`** — React dashboard (Vite, TypeScript, aws-amplify). Single-page app in `src/App.tsx` with Cognito login, 3-tab navigation (タイムライン/実績/デバイス管理), fetches from API Gateway using Cognito JWT.
+- **`admin-web-viewer/`** — React dashboard (Vite, TypeScript, aws-amplify). Single-page app in `src/App.tsx` with Cognito login, 4-tab navigation (タイムライン/実績/マップ/デバイス管理; map uses leaflet + react-leaflet with OpenStreetMap tiles), fetches from API Gateway using Cognito JWT.
 
 ## Environment Constraints
 

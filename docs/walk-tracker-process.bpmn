@@ -96,7 +96,7 @@
       <bpmn:outgoing>Flow_RequestEvents</bpmn:outgoing>
     </bpmn:task>
 
-    <bpmn:task id="Task_ViewTimelineStats" name="タイムライン・実績確認&#xa;死活状態・失敗率・&#xa;稼働推移の確認">
+    <bpmn:task id="Task_ViewTimelineStats" name="タイムライン・実績・&#xa;検知地点マップ確認&#xa;死活状態・失敗率・稼働推移">
       <bpmn:incoming>Flow_ReturnEvents</bpmn:incoming>
       <bpmn:outgoing>Flow_End</bpmn:outgoing>
     </bpmn:task>

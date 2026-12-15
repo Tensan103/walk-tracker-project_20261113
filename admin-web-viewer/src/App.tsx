@@ -4,12 +4,14 @@ import '@aws-amplify/ui-react/styles.css';
 import { EventsPage } from './pages/EventsPage';
 import { StatsScreen } from './pages/StatsScreen';
 import { DevicesPage } from './pages/DevicesPage';
+import { MapScreen } from './pages/MapScreen';
 
-type Tab = 'events' | 'stats' | 'devices';
+type Tab = 'events' | 'stats' | 'map' | 'devices';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'events',  label: 'タイムライン' },
   { id: 'stats',   label: '実績' },
+  { id: 'map',     label: 'マップ' },
   { id: 'devices', label: 'デバイス管理' },
 ];
 
@@ -65,6 +67,7 @@ function AppContent({ signOut, userEmail }: AppContentProps) {
 
       {activeTab === 'events'  && <EventsPage />}
       {activeTab === 'stats'   && <StatsScreen />}
+      {activeTab === 'map'     && <MapScreen />}
       {activeTab === 'devices' && <DevicesPage />}
     </div>
   );

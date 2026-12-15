@@ -6,6 +6,10 @@ export type WalkEvent = {
   category: string;
   userName: string;
   deviceModel: string;
+  // 位置情報（任意）。座標付きで送信された DETECT のみ持つ
+  latitude?: number;
+  longitude?: number;
+  accuracy?: number;
 };
 
 // ハートビートだけで自動作成された項目には userName / deviceModel / status / createdAt が無い
@@ -26,7 +30,14 @@ export type PairedWalkEvent = {
   detectTimestamp: number;
   releaseTimestamp: number | null;
   durationMs: number | null;
+  // DETECT イベントの位置情報（任意）
+  latitude?: number;
+  longitude?: number;
+  accuracy?: number;
 };
+
+/** 有効な座標を持つことが保証された PairedWalkEvent */
+export type LocatedWalkEvent = PairedWalkEvent & { latitude: number; longitude: number };
 
 export type DeviceStat = {
   deviceId: string;
@@ -72,6 +83,7 @@ export function pairWalkEvents(events: WalkEvent[]): PairedWalkEvent[] {
             detectTimestamp: ev.timestamp,
             releaseTimestamp: next.timestamp,
             durationMs: next.timestamp - ev.timestamp,
+            ...pickLocation(ev),
           });
           i += 2;
         } else {
@@ -82,6 +94,7 @@ export function pairWalkEvents(events: WalkEvent[]): PairedWalkEvent[] {
             detectTimestamp: ev.timestamp,
             releaseTimestamp: null,
             durationMs: null,
+            ...pickLocation(ev),
           });
           i += 1;
         }
@@ -93,6 +106,32 @@ export function pairWalkEvents(events: WalkEvent[]): PairedWalkEvent[] {
   }
 
   return result.sort((a, b) => b.detectTimestamp - a.detectTimestamp);
+}
+
+/** DETECT が持つ位置情報キーだけを取り出す（無いキーは含めない） */
+function pickLocation(ev: WalkEvent): Pick<PairedWalkEvent, 'latitude' | 'longitude' | 'accuracy'> {
+  const location: Pick<PairedWalkEvent, 'latitude' | 'longitude' | 'accuracy'> = {};
+  if (ev.latitude !== undefined) location.latitude = ev.latitude;
+  if (ev.longitude !== undefined) location.longitude = ev.longitude;
+  if (ev.accuracy !== undefined) location.accuracy = ev.accuracy;
+  return location;
+}
+
+// ---- filterLocatedEvents ----
+
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * 地図に表示できる有効な座標を持つイベントだけを返す。
+ * 緯度・経度がともに有限数値で、-90〜90 / -180〜180 の範囲内であること。
+ */
+export function filterLocatedEvents(events: PairedWalkEvent[]): LocatedWalkEvent[] {
+  return events.filter((ev): ev is LocatedWalkEvent =>
+    isFiniteNumber(ev.latitude) &&
+    isFiniteNumber(ev.longitude) &&
+    ev.latitude >= -90 && ev.latitude <= 90 &&
+    ev.longitude >= -180 && ev.longitude <= 180
+  );
 }
 
 // ---- formatDuration ----
