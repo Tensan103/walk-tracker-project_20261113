@@ -33,7 +33,7 @@ android {
             println("WARNING: API_URL is not set in local.properties. API calls will fail.")
         }
         if (apiKey.isEmpty()) {
-            println("WARNING: API_KEY is not set in local.properties. POST /events will return 403.")
+            println("WARNING: API_KEY is not set in local.properties. POST /events and /heartbeat will return 403.")
         }
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
         buildConfigField("String", "DEVICE_ID", "\"$deviceId\"")
@@ -69,6 +69,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.work.runtime.ktx)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

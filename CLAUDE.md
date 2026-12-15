@@ -11,7 +11,7 @@ Walk Tracker: a system that detects walking via smartphone sensors (STEP_DETECTO
 This is a hybrid monorepo with three independent sub-projects:
 
 - **`android-app/`** — Native Android app (Kotlin, Jetpack Compose, OkHttp). Single-activity app (`MainActivity.kt`) with all sensor logic and UI in one file. Package: `com.example.walkdetection_20260818`.
-- **`backend/`** — AWS CDK stack (TypeScript). Entry point: `bin/backend.ts` → stack in `lib/backend-stack.ts`. Lambda handlers (plain JS) in `lambda/`. Deploys DynamoDB, three Lambdas (read/write/devices), API Gateway (with Cognito Authorizer + API Key), Cognito User Pool, S3 (OAC), and CloudFront.
+- **`backend/`** — AWS CDK stack (TypeScript). Entry point: `bin/backend.ts` → stack in `lib/backend-stack.ts`. Lambda handlers (plain JS) in `lambda/`. Deploys DynamoDB, four Lambdas (read/write/devices/heartbeat), API Gateway (with Cognito Authorizer + API Key), Cognito User Pool, S3 (OAC), and CloudFront.
 - **`admin-web-viewer/`** — React dashboard (Vite, TypeScript, aws-amplify). Single-page app in `src/App.tsx` with Cognito login, 3-tab navigation (タイムライン/実績/デバイス管理), fetches from API Gateway using Cognito JWT.
 
 ## Environment Constraints
@@ -72,14 +72,15 @@ OkHttp POST ──x-api-key──→  API Gateway /events (POST)
 
 **DynamoDB schema**:
 - `WalkEventsTable`: PK `deviceId` (String), SK `timestamp` (Number). Attribute: `category` (`"DETECT"` or `"RELEASE"`).
-- `DevicesTable`: PK `deviceId` (String). Attributes: `userName`, `deviceModel`, `status`, `createdAt`.
+- `DevicesTable`: PK `deviceId` (String). Attributes: `userName`, `deviceModel`, `status`, `createdAt`, `lastHeartbeatAt`, `isMonitoringEnabled`. Items created by heartbeat alone lack the registration attributes.
 
 **Lambda handlers** (`backend/lambda/`): Plain Node.js 22.x using `@aws-sdk/client-dynamodb` v3 Document Client.
 - `write.js` — POST /events (API Key protected)
 - `read.js` — GET /events (Cognito JWT protected, joins DevicesTable)
 - `devicesApi.js` — CRUD /devices (Cognito JWT protected)
+- `heartbeat.js` — POST /heartbeat (API Key protected, partial update of DevicesTable)
 
-**API Gateway**: REST API with CORS open to all origins. Resources: `/events` (POST/GET), `/devices` (GET/POST/PUT), `/devices/{deviceId}` (DELETE). POST /events requires API Key (`x-api-key`); all admin endpoints require Cognito JWT (`Authorization: Bearer`). GatewayResponse DEFAULT_4XX/5XX adds CORS headers on auth errors.
+**API Gateway**: REST API with CORS open to all origins. Resources: `/events` (POST/GET), `/heartbeat` (POST), `/devices` (GET/POST/PUT), `/devices/{deviceId}` (DELETE). POST /events and POST /heartbeat require API Key (`x-api-key`); all admin endpoints require Cognito JWT (`Authorization: Bearer`). GatewayResponse DEFAULT_4XX/5XX adds CORS headers on auth errors.
 
 **Authentication split**:
 - Android → `x-api-key` header + UsagePlan (rate/burst/monthly quota)

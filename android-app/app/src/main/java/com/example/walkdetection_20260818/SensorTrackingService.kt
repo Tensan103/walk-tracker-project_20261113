@@ -86,7 +86,7 @@ class SensorTrackingService : Service() {
     // SYSTEM_ALERT_WINDOW オーバーレイ View の参照 (表示中は非 null)
     private var overlayView: View? = null
 
-    private val awsApiUrl = BuildConfig.API_URL
+    private val awsApiUrl = "${BuildConfig.API_URL.trimEnd('/')}/events"
     private val awsApiKey = BuildConfig.API_KEY
 
     companion object {

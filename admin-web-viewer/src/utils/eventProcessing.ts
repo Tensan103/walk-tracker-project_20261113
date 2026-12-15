@@ -8,12 +8,15 @@ export type WalkEvent = {
   deviceModel: string;
 };
 
+// ハートビートだけで自動作成された項目には userName / deviceModel / status / createdAt が無い
 export type Device = {
   deviceId: string;
-  userName: string;
-  deviceModel: string;
-  status: string;
-  createdAt: number;
+  userName?: string;
+  deviceModel?: string;
+  status?: string;
+  createdAt?: number;
+  lastHeartbeatAt?: number;
+  isMonitoringEnabled?: boolean;
 };
 
 export type PairedWalkEvent = {
@@ -183,7 +186,7 @@ export function aggregateDeviceStats(
   return Array.from(countMap.entries()).map(([deviceId, detectCount]) => {
     const device = deviceMap.get(deviceId);
     if (device !== undefined) {
-      return { deviceId, userName: device.userName, deviceModel: device.deviceModel, detectCount };
+      return { deviceId, userName: device.userName ?? '未登録', deviceModel: device.deviceModel ?? '-', detectCount };
     }
     return {
       deviceId,

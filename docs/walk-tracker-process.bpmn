@@ -19,10 +19,13 @@
         <bpmn:flowNodeRef>Task_AlertAndDetect</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>Gateway_StopOrOff</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>Task_ReleaseAndSend</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>StartEvent_HeartbeatTimer</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_SendHeartbeat</bpmn:flowNodeRef>
       </bpmn:lane>
       <bpmn:lane id="Lane_AWS" name="AWSバックエンド (API Gateway / Lambda / DynamoDB)">
         <bpmn:flowNodeRef>Task_VerifyApiKeyAndSave</bpmn:flowNodeRef>
         <bpmn:flowNodeRef>Task_AuthCognitoAndJoin</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_UpdateHeartbeat</bpmn:flowNodeRef>
       </bpmn:lane>
       <bpmn:lane id="Lane_Admin" name="管理者 (Web管理画面)">
         <bpmn:flowNodeRef>Task_AdminLogin</bpmn:flowNodeRef>
@@ -59,6 +62,16 @@
       <bpmn:outgoing>Flow_ToAwsRelease</bpmn:outgoing>
     </bpmn:task>
 
+    <bpmn:startEvent id="StartEvent_HeartbeatTimer" name="1時間ごと&#xa;(WorkManager)">
+      <bpmn:outgoing>Flow_HB1</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TimerDef_Heartbeat" />
+    </bpmn:startEvent>
+
+    <bpmn:task id="Task_SendHeartbeat" name="生存信号送信&#xa;(監視ON/OFF状態,&#xa;x-api-key)">
+      <bpmn:incoming>Flow_HB1</bpmn:incoming>
+      <bpmn:outgoing>Flow_HB2</bpmn:outgoing>
+    </bpmn:task>
+
     <!-- AWS Lane -->
     <bpmn:task id="Task_VerifyApiKeyAndSave" name="API Key検証 &amp;&#xa;WalkEventsTableへ保存">
       <bpmn:incoming>Flow_ToAwsDetect</bpmn:incoming>
@@ -71,13 +84,19 @@
       <bpmn:outgoing>Flow_ReturnEvents</bpmn:outgoing>
     </bpmn:task>
 
+    <bpmn:task id="Task_UpdateHeartbeat" name="API Key検証 &amp;&#xa;DevicesTable&#xa;最終通信日時更新">
+      <bpmn:incoming>Flow_HB2</bpmn:incoming>
+      <bpmn:outgoing>Flow_HB3</bpmn:outgoing>
+    </bpmn:task>
+
     <!-- Admin Lane -->
     <bpmn:task id="Task_AdminLogin" name="Cognitoログイン&#xa;(CloudFront / React)">
       <bpmn:incoming>Flow_ToAdmin</bpmn:incoming>
+      <bpmn:incoming>Flow_HB3</bpmn:incoming>
       <bpmn:outgoing>Flow_RequestEvents</bpmn:outgoing>
     </bpmn:task>
 
-    <bpmn:task id="Task_ViewTimelineStats" name="タイムライン(ペアリング)&#xa;・実績(JST集計)確認">
+    <bpmn:task id="Task_ViewTimelineStats" name="タイムライン・実績確認&#xa;デバイス死活状態確認">
       <bpmn:incoming>Flow_ReturnEvents</bpmn:incoming>
       <bpmn:outgoing>Flow_End</bpmn:outgoing>
     </bpmn:task>
@@ -95,24 +114,27 @@
     <bpmn:sequenceFlow id="Flow_ToAwsDetect" name="POST DETECT" sourceRef="Task_AlertAndDetect" targetRef="Task_VerifyApiKeyAndSave" />
     <bpmn:sequenceFlow id="Flow_ToAwsRelease" name="POST RELEASE" sourceRef="Task_ReleaseAndSend" targetRef="Task_VerifyApiKeyAndSave" />
     <bpmn:sequenceFlow id="Flow_ToAdmin" name="データ蓄積" sourceRef="Task_VerifyApiKeyAndSave" targetRef="Task_AdminLogin" />
-    <bpmn:sequenceFlow id="Flow_RequestEvents" name="GET /events (JWT)" sourceRef="Task_AdminLogin" targetRef="Task_AuthCognitoAndJoin" />
+    <bpmn:sequenceFlow id="Flow_RequestEvents" name="GET /events, /devices (JWT)" sourceRef="Task_AdminLogin" targetRef="Task_AuthCognitoAndJoin" />
     <bpmn:sequenceFlow id="Flow_ReturnEvents" name="結合データ" sourceRef="Task_AuthCognitoAndJoin" targetRef="Task_ViewTimelineStats" />
+    <bpmn:sequenceFlow id="Flow_HB1" sourceRef="StartEvent_HeartbeatTimer" targetRef="Task_SendHeartbeat" />
+    <bpmn:sequenceFlow id="Flow_HB2" name="POST /heartbeat" sourceRef="Task_SendHeartbeat" targetRef="Task_UpdateHeartbeat" />
+    <bpmn:sequenceFlow id="Flow_HB3" name="死活データ蓄積" sourceRef="Task_UpdateHeartbeat" targetRef="Task_AdminLogin" />
     <bpmn:sequenceFlow id="Flow_End" sourceRef="Task_ViewTimelineStats" targetRef="EndEvent_Complete" />
   </bpmn:process>
 
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Collaboration_WalkTracker">
       <bpmndi:BPMNShape id="Participant_System_di" bpmnElement="Participant_System" isHorizontal="true">
-        <dc:Bounds x="120" y="60" width="960" height="510" />
+        <dc:Bounds x="120" y="60" width="960" height="600" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Lane_Android_di" bpmnElement="Lane_Android" isHorizontal="true">
-        <dc:Bounds x="150" y="60" width="930" height="170" />
+        <dc:Bounds x="150" y="60" width="930" height="260" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Lane_AWS_di" bpmnElement="Lane_AWS" isHorizontal="true">
-        <dc:Bounds x="150" y="230" width="930" height="170" />
+        <dc:Bounds x="150" y="320" width="930" height="170" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Lane_Admin_di" bpmnElement="Lane_Admin" isHorizontal="true">
-        <dc:Bounds x="150" y="400" width="930" height="170" />
+        <dc:Bounds x="150" y="490" width="930" height="170" />
       </bpmndi:BPMNShape>
 
       <!-- Nodes -->
@@ -133,20 +155,30 @@
       </bpmndi:BPMNShape>
 
       <bpmndi:BPMNShape id="Task_VerifyApiKeyAndSave_di" bpmnElement="Task_VerifyApiKeyAndSave">
-        <dc:Bounds x="470" y="275" width="160" height="80" />
+        <dc:Bounds x="470" y="365" width="160" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Task_AuthCognitoAndJoin_di" bpmnElement="Task_AuthCognitoAndJoin">
-        <dc:Bounds x="740" y="275" width="160" height="80" />
+        <dc:Bounds x="740" y="365" width="160" height="80" />
       </bpmndi:BPMNShape>
 
       <bpmndi:BPMNShape id="Task_AdminLogin_di" bpmnElement="Task_AdminLogin">
-        <dc:Bounds x="470" y="445" width="160" height="80" />
+        <dc:Bounds x="470" y="535" width="160" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Task_ViewTimelineStats_di" bpmnElement="Task_ViewTimelineStats">
-        <dc:Bounds x="740" y="445" width="160" height="80" />
+        <dc:Bounds x="740" y="535" width="160" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="EndEvent_Complete_di" bpmnElement="EndEvent_Complete">
-        <dc:Bounds x="962" y="467" width="36" height="36" />
+        <dc:Bounds x="962" y="557" width="36" height="36" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="StartEvent_HeartbeatTimer_di" bpmnElement="StartEvent_HeartbeatTimer">
+        <dc:Bounds x="192" y="247" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_SendHeartbeat_di" bpmnElement="Task_SendHeartbeat">
+        <dc:Bounds x="280" y="230" width="130" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_UpdateHeartbeat_di" bpmnElement="Task_UpdateHeartbeat">
+        <dc:Bounds x="260" y="365" width="150" height="80" />
       </bpmndi:BPMNShape>
 
       <!-- Edges -->
@@ -174,31 +206,44 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_ToAwsDetect_di" bpmnElement="Flow_ToAwsDetect">
         <di:waypoint x="535" y="180" />
-        <di:waypoint x="535" y="275" />
+        <di:waypoint x="535" y="365" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_ToAwsRelease_di" bpmnElement="Flow_ToAwsRelease">
         <di:waypoint x="875" y="180" />
-        <di:waypoint x="875" y="250" />
-        <di:waypoint x="580" y="250" />
-        <di:waypoint x="580" y="275" />
+        <di:waypoint x="875" y="340" />
+        <di:waypoint x="580" y="340" />
+        <di:waypoint x="580" y="365" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_ToAdmin_di" bpmnElement="Flow_ToAdmin">
-        <di:waypoint x="550" y="355" />
         <di:waypoint x="550" y="445" />
+        <di:waypoint x="550" y="535" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_RequestEvents_di" bpmnElement="Flow_RequestEvents">
-        <di:waypoint x="630" y="485" />
-        <di:waypoint x="685" y="485" />
-        <di:waypoint x="685" y="315" />
-        <di:waypoint x="740" y="315" />
+        <di:waypoint x="630" y="575" />
+        <di:waypoint x="685" y="575" />
+        <di:waypoint x="685" y="405" />
+        <di:waypoint x="740" y="405" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_ReturnEvents_di" bpmnElement="Flow_ReturnEvents">
-        <di:waypoint x="820" y="355" />
         <di:waypoint x="820" y="445" />
+        <di:waypoint x="820" y="535" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_End_di" bpmnElement="Flow_End">
-        <di:waypoint x="900" y="485" />
-        <di:waypoint x="962" y="485" />
+        <di:waypoint x="900" y="575" />
+        <di:waypoint x="962" y="575" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_HB1_di" bpmnElement="Flow_HB1">
+        <di:waypoint x="228" y="265" />
+        <di:waypoint x="280" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_HB2_di" bpmnElement="Flow_HB2">
+        <di:waypoint x="335" y="300" />
+        <di:waypoint x="335" y="365" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_HB3_di" bpmnElement="Flow_HB3">
+        <di:waypoint x="335" y="445" />
+        <di:waypoint x="335" y="575" />
+        <di:waypoint x="470" y="575" />
       </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>

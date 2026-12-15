@@ -56,6 +56,15 @@ export class BackendStack extends cdk.Stack {
     devicesTable.grantReadData(readLambda);
     readLambda.addEnvironment('DEVICES_TABLE_NAME', devicesTable.tableName);
 
+    // 5-2. Lambda: 端末ハートビート（DevicesTable の lastHeartbeatAt / isMonitoringEnabled を更新）
+    const heartbeatLambda = new lambda.Function(this, 'HeartbeatLambda', {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: 'heartbeat.handler',
+      code: lambda.Code.fromAsset('lambda'),
+      environment: { TABLE_NAME: devicesTable.tableName },
+    });
+    devicesTable.grantWriteData(heartbeatLambda);
+
     // 6. Cognito User Pool（管理画面用）
     const userPool = new cognito.UserPool(this, 'AdminUserPool', {
       selfSignUpEnabled: false,
@@ -156,6 +165,12 @@ export class BackendStack extends cdk.Stack {
     deviceWithId.addMethod('DELETE', new apigateway.LambdaIntegration(devicesApiLambda), {
       authorizer: cognitoAuthorizer,
       authorizationType: apigateway.AuthorizationType.COGNITO,
+    });
+
+    // POST /heartbeat: APIキー必須（Androidアプリの定期生存信号）
+    const heartbeat = api.root.addResource('heartbeat');
+    heartbeat.addMethod('POST', new apigateway.LambdaIntegration(heartbeatLambda), {
+      apiKeyRequired: true,
     });
 
     // 10. S3 + CloudFront（Reactアプリ静的ホスティング）

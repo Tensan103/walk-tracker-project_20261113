@@ -1,5 +1,5 @@
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
-const { DynamoDBDocumentClient, ScanCommand, PutCommand, UpdateCommand, DeleteCommand } = require('@aws-sdk/lib-dynamodb');
+const { DynamoDBDocumentClient, ScanCommand, UpdateCommand, DeleteCommand } = require('@aws-sdk/lib-dynamodb');
 
 const client = new DynamoDBClient({});
 const docClient = DynamoDBDocumentClient.from(client);
@@ -40,15 +40,21 @@ async function createDevice(body) {
     const { deviceId, userName, deviceModel, status } = body;
     if (!deviceId) return response(400, { error: 'deviceId is required' });
 
-    const item = {
-        deviceId,
-        userName: userName ?? '',
-        deviceModel: deviceModel ?? '',
-        status: status ?? 'ACTIVE',
-        createdAt: Date.now(),
-    };
-    await docClient.send(new PutCommand({ TableName: TABLE_NAME, Item: item }));
-    return response(201, item);
+    // ハートビートで先に作成された項目の lastHeartbeatAt / isMonitoringEnabled を消さないよう部分更新する
+    const result = await docClient.send(new UpdateCommand({
+        TableName: TABLE_NAME,
+        Key: { deviceId },
+        UpdateExpression: 'SET userName = :userName, deviceModel = :deviceModel, #st = :status, createdAt = if_not_exists(createdAt, :now)',
+        ExpressionAttributeNames: { '#st': 'status' },
+        ExpressionAttributeValues: {
+            ':userName': userName ?? '',
+            ':deviceModel': deviceModel ?? '',
+            ':status': status ?? 'ACTIVE',
+            ':now': Date.now(),
+        },
+        ReturnValues: 'ALL_NEW',
+    }));
+    return response(201, result.Attributes);
 }
 
 async function updateDevice(body) {

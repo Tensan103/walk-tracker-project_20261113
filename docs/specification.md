@@ -35,6 +35,9 @@
 - **設定の永続化と検証用スイッチ**:
   - 検知パラメータ、警告タイプ、監視ON/OFF状態は `SharedPreferences` に永続化する。
   - 検証端末での利便性のため、設定画面に監視機能のON/OFF（稼働中 ⇔ 待機中）切り替えスイッチを備える。
+- **生存信号（ハートビート）**:
+  - `WorkManager` の定期ジョブ（1時間ごと、ネットワーク接続時のみ）で `POST /heartbeat` に `deviceId`・送信時刻・監視ON/OFF状態を送信する。
+  - 5xx・通信エラー時は WorkManager のバックオフで再試行する。設定画面の「生存信号を今すぐ送信（テスト）」で即時に1回送信し、結果をトーストで確認できる。
 
 ### 3-2. Web管理画面
 全3画面構成とし、ペアリング・フィルタ・ソート・実績集計・20件ページネーションはすべてフロントエンド側で処理する。日付境界はすべて日本時間（JST: `00:00:00.000` 〜 `23:59:59.999`）基準とする。
@@ -50,6 +53,9 @@
    - 検知件数による昇順/降順ソート（デフォルト降順）を提供する。
 3. **画面3「デバイス管理」**
    - `DevicesTable` に対する新規登録・一覧表示・編集・削除（CRUD）を行う。
+   - 最終ハートビートからの経過時間で死活状態をバッジ表示する：2時間以内「正常」（緑）／2時間超〜24時間以内「注意」（黄）／24時間超・未受信「途絶」（赤）。監視OFFの端末には「監視OFF」バッジを併記する。
+   - 最終通信日時（JST）を表示する（未受信は `-`）。
+   - 未登録の端末もハートビート受信時に `DevicesTable` へ自動作成され、一覧に表示される。
 
 ---
 
@@ -61,7 +67,7 @@
 | テーブル名 | パーティションキー | ソートキー | 主な属性 |
 | :--- | :--- | :--- | :--- |
 | **WalkEventsTable** | `deviceId` (String) | `timestamp` (Number / Unix ms) | `category` (`DETECT` / `RELEASE`) |
-| **DevicesTable** | `deviceId` (String) | なし | `userName`, `deviceModel`, `status`, `createdAt` |
+| **DevicesTable** | `deviceId` (String) | なし | `userName`, `deviceModel`, `status`, `createdAt`, `lastHeartbeatAt` (Unix ms), `isMonitoringEnabled` |
 
 ### 4-2. API設計（API Gateway + Lambda Node.js 22.x）
 管理画面用APIとAndroid用APIで認証方式を明確に分離する。
@@ -69,6 +75,7 @@
 | メソッド & パス | 担当Lambda | 認証方式 | 概要 |
 | :--- | :--- | :--- | :--- |
 | `POST /events` | `WriteEventLambda` | **API Key (`x-api-key`)** | Android端末からの検知・解除イベント登録 |
+| `POST /heartbeat` | `HeartbeatLambda` | **API Key (`x-api-key`)** | 端末の生存信号。`DevicesTable` の `lastHeartbeatAt` / `isMonitoringEnabled` を部分更新（未登録なら作成） |
 | `GET /events` | `ReadEventLambda` | **Cognito Authorizer (JWT)** | イベント一覧取得（`DevicesTable` と結合して返却） |
 | `GET/POST/PUT /devices` | `DevicesApiLambda` | **Cognito Authorizer (JWT)** | デバイス（所有者）一覧取得・登録・更新 |
 | `DELETE /devices/{deviceId}` | `DevicesApiLambda` | **Cognito Authorizer (JWT)** | デバイス削除 |

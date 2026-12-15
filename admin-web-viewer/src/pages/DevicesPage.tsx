@@ -1,13 +1,8 @@
 import { useEffect, useState } from 'react';
 import { authFetch } from '../utils/apiClient';
-
-type Device = {
-  deviceId: string;
-  userName: string;
-  deviceModel: string;
-  status: string;
-  createdAt: number;
-};
+import { evaluateHeartbeatStatus } from '../utils/heartbeatStatus';
+import type { HeartbeatStatus } from '../utils/heartbeatStatus';
+import type { Device } from '../utils/eventProcessing';
 
 type NewForm = { deviceId: string; userName: string; deviceModel: string };
 type EditForm = { userName: string; deviceModel: string };
@@ -38,7 +33,7 @@ export function DevicesPage() {
       const res = await authFetch(DEVICES_URL);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: Device[] = await res.json();
-      setDevices(data.sort((a, b) => b.createdAt - a.createdAt));
+      setDevices(data.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)));
     } catch (e) {
       setError(e instanceof Error ? e.message : '取得に失敗しました');
     } finally {
@@ -97,7 +92,7 @@ export function DevicesPage() {
 
   const startEdit = (d: Device) => {
     setEditingId(d.deviceId);
-    setEditForm({ userName: d.userName, deviceModel: d.deviceModel });
+    setEditForm({ userName: d.userName ?? '', deviceModel: d.deviceModel ?? '' });
   };
 
   useEffect(() => { fetchDevices(); }, []);
@@ -172,16 +167,18 @@ export function DevicesPage() {
             <th style={thStyle}>デバイスID</th>
             <th style={thStyle}>ユーザー名</th>
             <th style={thStyle}>端末モデル</th>
+            <th style={thStyle}>死活状態</th>
+            <th style={thStyle}>最終通信日時 (JST)</th>
             <th style={thStyle}>登録日時</th>
             <th style={{ ...thStyle, textAlign: 'center' }}>操作</th>
           </tr>
         </thead>
         <tbody>
           {loading && devices.length === 0 && (
-            <tr><td colSpan={5} style={{ ...tdStyle, textAlign: 'center', color: '#888' }}>読み込み中...</td></tr>
+            <tr><td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: '#888' }}>読み込み中...</td></tr>
           )}
           {!loading && devices.length === 0 && !error && (
-            <tr><td colSpan={5} style={{ ...tdStyle, textAlign: 'center', color: '#888' }}>デバイスが登録されていません</td></tr>
+            <tr><td colSpan={7} style={{ ...tdStyle, textAlign: 'center', color: '#888' }}>デバイスが登録されていません</td></tr>
           )}
           {devices.map((d, i) =>
             editingId === d.deviceId ? (
@@ -202,7 +199,9 @@ export function DevicesPage() {
                     onChange={e => setEditForm(f => ({ ...f, deviceModel: e.target.value }))}
                   />
                 </td>
-                <td style={tdStyle}>{new Date(d.createdAt).toLocaleString('ja-JP')}</td>
+                <td style={tdStyle}><HeartbeatBadges device={d} /></td>
+                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{formatJst(d.lastHeartbeatAt)}</td>
+                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{formatJst(d.createdAt)}</td>
                 <td style={{ ...tdStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>
                   <button style={btnStyle('#388E3C')} onClick={() => updateDevice(d.deviceId)} disabled={submitting}>
                     {submitting ? '保存中...' : '保存'}
@@ -216,7 +215,9 @@ export function DevicesPage() {
                 <td style={{ ...tdStyle, fontFamily: 'monospace' }}>{d.deviceId}</td>
                 <td style={tdStyle}>{d.userName || '—'}</td>
                 <td style={tdStyle}>{d.deviceModel || '—'}</td>
-                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{new Date(d.createdAt).toLocaleString('ja-JP')}</td>
+                <td style={tdStyle}><HeartbeatBadges device={d} /></td>
+                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{formatJst(d.lastHeartbeatAt)}</td>
+                <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{formatJst(d.createdAt)}</td>
                 <td style={{ ...tdStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>
                   <button style={btnStyle('#1976D2')} onClick={() => startEdit(d)}>編集</button>{' '}
                   <button style={btnStyle('#D32F2F')} onClick={() => deleteDevice(d.deviceId)}>削除</button>
@@ -230,7 +231,40 @@ export function DevicesPage() {
   );
 }
 
+function formatJst(ts: number | undefined): string {
+  if (ts === undefined) return '-';
+  return new Date(ts).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' });
+}
+
+const STATUS_BADGE: Record<HeartbeatStatus, { label: string; bg: string; color: string }> = {
+  ONLINE: { label: '正常', bg: '#E8F5E9', color: '#2E7D32' },
+  WARNING: { label: '注意', bg: '#FFF8E1', color: '#F57F17' },
+  OFFLINE: { label: '途絶', bg: '#FFEBEE', color: '#C62828' },
+};
+
+function HeartbeatBadges({ device }: { device: Device }) {
+  const badge = STATUS_BADGE[evaluateHeartbeatStatus(device.lastHeartbeatAt)];
+  return (
+    <span style={{ display: 'inline-flex', gap: '4px', whiteSpace: 'nowrap' }}>
+      <span style={badgeStyle(badge.bg, badge.color)}>{badge.label}</span>
+      {device.isMonitoringEnabled === false && (
+        <span style={badgeStyle('#ECEFF1', '#546E7A')}>監視OFF</span>
+      )}
+    </span>
+  );
+}
+
 // ── スタイル定数 ──────────────────────────────────────
+
+const badgeStyle = (bg: string, color: string): React.CSSProperties => ({
+  padding: '2px 8px',
+  borderRadius: '10px',
+  backgroundColor: bg,
+  color,
+  border: `1px solid ${color}`,
+  fontSize: '12px',
+  fontWeight: 600,
+});
 
 const cardStyle: React.CSSProperties = {
   border: '1px solid #e0e0e0',

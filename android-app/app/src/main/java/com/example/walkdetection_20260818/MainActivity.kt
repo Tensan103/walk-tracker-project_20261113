@@ -42,6 +42,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 // SettingsRepository はセンサーの検知パラメータ (T秒, S歩) を SharedPreferences で管理する。
 // SensorTrackingService からも参照するためトップレベルに定義する。
@@ -289,6 +293,26 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
     val dismissMode by SensorStateRepository.dismissMode.collectAsState()
     val isMonitoringEnabled by SensorStateRepository.isMonitoringEnabled.collectAsState()
     val isServiceRunning by SensorStateRepository.isServiceRunning.collectAsState()
+
+    val coroutineScope = rememberCoroutineScope()
+    var isHeartbeatSending by remember { mutableStateOf(false) }
+
+    fun sendHeartbeatNow() {
+        isHeartbeatSending = true
+        val workId = HeartbeatWorker.sendNow(context)
+        coroutineScope.launch {
+            val info = WorkManager.getInstance(context)
+                .getWorkInfoByIdFlow(workId)
+                .first { it?.state?.isFinished == true }
+            isHeartbeatSending = false
+            val message = if (info?.state == WorkInfo.State.SUCCEEDED) {
+                "生存信号を送信しました"
+            } else {
+                "生存信号の送信に失敗しました（ネットワーク / API_KEY を確認してください）"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     // 権限確認のために OS 設定画面を起動し、戻ってきたときに再チェックする
     var pendingAlertType by remember { mutableStateOf<AlertType?>(null) }
@@ -597,6 +621,26 @@ fun SettingsScreen(onNavigateBack: () -> Unit) {
                             )
                         }
                     }
+                }
+
+                HorizontalDivider()
+
+                Text(
+                    text = "生存信号（ハートビート）",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "1時間ごとに自動送信されます。管理画面の「デバイス管理」で死活状態を確認できます。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = { sendHeartbeatNow() },
+                    enabled = !isHeartbeatSending,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isHeartbeatSending) "送信中..." else "生存信号を今すぐ送信（テスト）")
                 }
             }
 
