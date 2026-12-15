@@ -62,7 +62,7 @@
         </mxCell>
 
         <!-- DynamoDB Tables -->
-        <mxCell id="ddb_events" value="DynamoDB&#xa;WalkEventsTable&#xa;PK: deviceId&#xa;SK: timestamp" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#DAE8FC;strokeColor=#6C8EBF;fontStyle=1;fontSize=11;" vertex="1" parent="1">
+        <mxCell id="ddb_events" value="DynamoDB&#xa;WalkEventsTable&#xa;PK: deviceId&#xa;SK: timestamp&#xa;(任意: 緯度・経度・精度)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#DAE8FC;strokeColor=#6C8EBF;fontStyle=1;fontSize=11;" vertex="1" parent="1">
           <mxGeometry x="910" y="450" width="150" height="100" as="geometry" />
         </mxCell>
 

@@ -73,7 +73,7 @@
     </bpmn:task>
 
     <!-- AWS Lane -->
-    <bpmn:task id="Task_VerifyApiKeyAndSave" name="API Key検証 &amp;&#xa;WalkEventsTableへ保存">
+    <bpmn:task id="Task_VerifyApiKeyAndSave" name="API Key・座標検証 &amp;&#xa;WalkEventsTableへ保存">
       <bpmn:incoming>Flow_ToAwsDetect</bpmn:incoming>
       <bpmn:incoming>Flow_ToAwsRelease</bpmn:incoming>
       <bpmn:outgoing>Flow_ToAdmin</bpmn:outgoing>

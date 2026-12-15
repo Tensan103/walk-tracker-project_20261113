@@ -71,12 +71,12 @@ OkHttp POST ──x-api-key──→  API Gateway /events (POST)
 ```
 
 **DynamoDB schema**:
-- `WalkEventsTable`: PK `deviceId` (String), SK `timestamp` (Number). Attribute: `category` (`"DETECT"` or `"RELEASE"`).
+- `WalkEventsTable`: PK `deviceId` (String), SK `timestamp` (Number). Attributes: `category` (`"DETECT"` or `"RELEASE"`); optional `latitude`, `longitude`, `accuracy` (only on events sent with a location).
 - `DevicesTable`: PK `deviceId` (String). Attributes: `userName`, `deviceModel`, `status`, `createdAt`, `lastHeartbeatAt`, `isMonitoringEnabled`. Items created by heartbeat alone lack the registration attributes.
 - `HeartbeatsTable`: PK `deviceId` (String), SK `timestamp` (Number). Attributes: `isMonitoringEnabled`, `ttl` (Unix seconds, 40 days; DynamoDB TTL).
 
 **Lambda handlers** (`backend/lambda/`): Plain Node.js 22.x using `@aws-sdk/client-dynamodb` v3 Document Client.
-- `write.js` — POST /events (API Key protected)
+- `write.js` — POST /events (API Key protected; optional latitude/longitude must be paired and in range, accuracy >= 0 and only with coordinates → else 400)
 - `read.js` — GET /events (Cognito JWT protected, joins DevicesTable)
 - `devicesApi.js` — CRUD /devices (Cognito JWT protected)
 - `writeHeartbeat.js` — POST /heartbeat (API Key protected; puts history into HeartbeatsTable + partial update of DevicesTable)
