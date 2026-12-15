@@ -17,6 +17,14 @@ enum class AlertType {
     SYSTEM_ALERT_WINDOW
 }
 
+/** オーバーレイ警告 (SYSTEM_ALERT_WINDOW) の手動解除方式 */
+enum class DismissMode {
+    /** 「閉じる」ボタンのみで解除。背景タップでは解除しない */
+    CLOSE_BUTTON,
+    /** 3回タップで解除。タップごとにひび割れが進行する */
+    TRIPLE_TAP_CRACK
+}
+
 /**
  * 1件の歩行検知セッションを表すデータクラス。
  *
@@ -71,6 +79,10 @@ object SensorStateRepository {
     private val _alertType = MutableStateFlow(AlertType.NONE)
     val alertType: StateFlow<AlertType> = _alertType.asStateFlow()
 
+    // --- オーバーレイ警告の解除方式 ---
+    private val _dismissMode = MutableStateFlow(DismissMode.CLOSE_BUTTON)
+    val dismissMode: StateFlow<DismissMode> = _dismissMode.asStateFlow()
+
     // --- 監視機能の有効/無効フラグ (初期値 true、SharedPreferences で永続化) ---
     private val _isMonitoringEnabled = MutableStateFlow(true)
     val isMonitoringEnabled: StateFlow<Boolean> = _isMonitoringEnabled.asStateFlow()
@@ -107,13 +119,18 @@ object SensorStateRepository {
         _alertType.value = type
     }
 
+    fun updateDismissMode(mode: DismissMode) {
+        _dismissMode.value = mode
+    }
+
     fun updateMonitoringEnabled(enabled: Boolean) {
         _isMonitoringEnabled.value = enabled
     }
 
-    /** Application.onCreate() で呼び出し、SharedPreferences から AlertType と監視フラグを復元する。 */
+    /** Application.onCreate() で呼び出し、SharedPreferences から AlertType・解除方式・監視フラグを復元する。 */
     fun init(context: Context) {
         _alertType.value = SettingsRepository.getAlertType(context)
+        _dismissMode.value = SettingsRepository.getDismissMode(context)
         _isMonitoringEnabled.value = SettingsRepository.getMonitoringEnabled(context)
     }
 
