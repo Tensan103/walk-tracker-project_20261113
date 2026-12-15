@@ -87,6 +87,9 @@ class SensorTrackingService : Service() {
     private var overlayView: View? = null
 
     private val awsApiUrl = "${BuildConfig.API_URL.trimEnd('/')}/events"
+
+    // DETECT 時のオンデマンド測位用
+    private val locationProvider by lazy { LocationProvider(this) }
     private val awsApiKey = BuildConfig.API_KEY
 
     companion object {
@@ -96,6 +99,7 @@ class SensorTrackingService : Service() {
 
         /** MainScreen からサービスを起動する Action (センサー監視のみ、CSVロギングなし) */
         const val ACTION_START = "com.example.walkdetection_20260818.ACTION_START"
+        const val ACTION_REFRESH_FOREGROUND_TYPE = "com.example.walkdetection_20260818.ACTION_REFRESH_FOREGROUND_TYPE"
 
         /** MainScreen / 任意からサービスを完全停止する Action */
         const val ACTION_STOP = "com.example.walkdetection_20260818.ACTION_STOP"
@@ -131,6 +135,10 @@ class SensorTrackingService : Service() {
             }
             ACTION_STOP_LOGGING -> {
                 stopLogging()
+            }
+            ACTION_REFRESH_FOREGROUND_TYPE -> {
+                // 位置情報権限の許可後、稼働中のサービスに location タイプを付け直す（アプリ前面から呼ぶこと）
+                if (isInitialized) startAsForeground() else initializeService()
             }
             ACTION_START_LOGGING -> {
                 // サービス未起動なら自動起動 (センサー登録など)
@@ -245,7 +253,22 @@ class SensorTrackingService : Service() {
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
+            // location タイプは位置情報権限があるときだけ付与する（未許可で指定すると SecurityException）
+            val withLocation = LocationProvider.hasLocationPermission(this)
+            val type = if (withLocation) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+            }
+            try {
+                startForeground(NOTIFICATION_ID, notification, type)
+            } catch (e: SecurityException) {
+                // 権限があってもバックグラウンド起動（画面ON受信時など）では location タイプが拒否されることがある。
+                // 検知自体を止めないよう health のみで起動し直す（この場合 DETECT は座標なしで送信される）
+                if (!withLocation) throw e
+                Log.w(TAG, "location タイプでの起動が拒否されたため health のみで起動: ${e.message}")
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -322,10 +345,15 @@ class SensorTrackingService : Service() {
         if (stepTimestamps.size >= sSteps) {
             if (!SensorStateRepository.isWalking.value) {
                 SensorStateRepository.updateIsWalking(true)
-                detectStartMs = System.currentTimeMillis()   // DETECT 時刻を記録
+                val detectMs = System.currentTimeMillis()
+                detectStartMs = detectMs                     // DETECT 時刻を記録
                 detectStartStepCount = stepCount             // DETECT 時の歩数を記録
-                triggerAlert()
-                serviceScope.launch { sendEventToAWS("DETECT") }
+                triggerAlert()                               // 警告は測位を待たずに即時表示
+                serviceScope.launch {
+                    // 測位に最大数秒かかっても検知時刻がずれないよう、timestamp は検知時点の値を使う
+                    val location = locationProvider.fetchLocationOrNull(3000L)
+                    sendEventToAWS("DETECT", detectMs, location)
+                }
             }
         }
 
@@ -561,13 +589,27 @@ class SensorTrackingService : Service() {
     // AWS API
     // -------------------------------------------------------------------------
 
-    private suspend fun sendEventToAWS(category: String) {
+    /**
+     * イベントを POST /events へ送信する。
+     * location が取得できた場合のみ latitude / longitude（accuracy があればそれも）を含める。
+     * RELEASE や座標なしの DETECT は従来どおりのペイロード。
+     */
+    private suspend fun sendEventToAWS(
+        category: String,
+        timestamp: Long = System.currentTimeMillis(),
+        location: LocationData? = null
+    ) {
         withContext(Dispatchers.IO) {
             try {
                 val body = JSONObject().apply {
                     put("deviceId", BuildConfig.DEVICE_ID)
                     put("category", category)
-                    put("timestamp", System.currentTimeMillis())
+                    put("timestamp", timestamp)
+                    if (location != null) {
+                        put("latitude", location.latitude)
+                        put("longitude", location.longitude)
+                        location.accuracy?.let { put("accuracy", it.toDouble()) }
+                    }
                 }.toString().toRequestBody("application/json".toMediaType())
 
                 if (awsApiKey.isEmpty()) {
@@ -581,7 +623,7 @@ class SensorTrackingService : Service() {
 
                 okHttpClient.newCall(request).execute().use { response ->
                     if (response.isSuccessful) {
-                        Log.d(TAG, "AWS 送信成功: $category")
+                        Log.d(TAG, "AWS 送信成功: $category${if (location != null) " (位置情報あり)" else ""}")
                     } else {
                         Log.e(TAG, "AWS API エラー: ${response.code}")
                     }

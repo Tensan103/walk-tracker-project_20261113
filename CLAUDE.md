@@ -93,6 +93,7 @@ OkHttp POST ──x-api-key──→  API Gateway /events (POST)
 ## Key Configuration Points
 
 - **API URL & secrets**: Stored in env files — never hardcoded in source. After CDK redeploy, run `make sync-env` from the project root to auto-update all env files. See **Environment Variables** section below.
+- **Location on DETECT**: opt-in toggle (`SettingsRepository` `location_enabled`, default off). `LocationProvider.kt` fetches one fix per DETECT (3 s current → 1 s lastLocation fallback, null on failure); the FGS adds `location` type only when permission is granted.
 - **Walking detection parameters**: `T_SEC = 5` (window), `S_STEPS = 3` (threshold) in `SensorLoggerScreen()`.
 
 ## Environment Variables

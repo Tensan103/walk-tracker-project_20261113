@@ -44,7 +44,7 @@
       <bpmn:outgoing>Flow_2</bpmn:outgoing>
     </bpmn:task>
 
-    <bpmn:task id="Task_AlertAndDetect" name="警告表示 &amp;&#xa;DETECT送信&#xa;(x-api-key)">
+    <bpmn:task id="Task_AlertAndDetect" name="警告表示 &amp;&#xa;DETECT送信&#xa;(任意で座標, x-api-key)">
       <bpmn:incoming>Flow_2</bpmn:incoming>
       <bpmn:outgoing>Flow_3</bpmn:outgoing>
       <bpmn:outgoing>Flow_ToAwsDetect</bpmn:outgoing>

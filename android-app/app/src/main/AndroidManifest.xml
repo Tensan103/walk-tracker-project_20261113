@@ -12,6 +12,11 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- 他アプリの上へのオーバーレイ表示のための権限 (ユーザーが OS 設定で許可) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 歩きスマホ検知 (DETECT) 時の位置情報取得。設定画面のトグルON時にのみ実行時リクエストする -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Android 14 (API 34) 以降で location タイプの Foreground Service を使うための権限 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <application
         android:name=".WalkTrackerApplication"
         android:allowBackup="true"
@@ -35,10 +40,11 @@
             </intent-filter>
         </activity>
 
-        <!-- Foreground Service: センサー追跡サービス (foregroundServiceType="health" は API 34 以降で必須) -->
+        <!-- Foreground Service: センサー追跡サービス (foregroundServiceType は API 34 以降で必須。
+             location は位置情報権限が許可されている場合のみ startForeground() で実際に指定する) -->
         <service
             android:name=".SensorTrackingService"
-            android:foregroundServiceType="health"
+            android:foregroundServiceType="health|location"
             android:exported="false" />
     </application>
 
